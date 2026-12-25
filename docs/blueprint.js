@@ -69,17 +69,29 @@ export function along(c, stations) {
   return [...m.values()].sort((a, b) => a.s - b.s);
 }
 
+/* ---- 今あるセーブの駅から続ける ---- */
+/* 同じ名前で近くにある駅。out は線路の端のとき、そこから先へのびる向き */
+function same(base, st, c) {
+  if (!base) return null; const p = at(c, st.s); let best = null;
+  for (const s of base.st) if (s.name === st.name) { const q = base.nodes[s.node], d = D(q, p) / scale(p[1]); if (d < 300 && (!best || d < best.d)) best = { d, node: s.node, p: [q[0], q[1]], level: q[2] } }
+  if (!best) return null; const es = base.at.get(best.node) || [];
+  if (es.length === 1) { const e = base.edges[es[0]], end = e.b === best.node ? 1 : 0, q = end ? e.p[e.p.length - 2] : e.p[1], l = D(q, best.p); if (l > 1 && e.tr.every(t => t.joined)) { best.out = [(best.p[0] - q[0]) / l, (best.p[1] - q[1]) / l]; best.end = end; best.tr = e.tr } }
+  return best;
+}
+/* 2つの駅が、ほかの駅をはさまずに線路でつながっているか */
+function linked(base, a, b) { const stop = new Set(base.st.map(s => s.node)), seen = new Set([a]), q = [a]; while (q.length) { const n = q.pop(); for (const i of base.at.get(n) || []) { const e = base.edges[i], m = e.a === n ? e.b : e.a; if (m === b) return true; if (!seen.has(m) && !stop.has(m)) { seen.add(m); q.push(m) } } } return false }
+
 /* ---- 高さ：トンネルは下、橋・高架は上。駅は平らに、坂はゲームの長さで。いちばん無理のない組み合わせを選ぶ ---- */
 const RAMP = 200, STEP = 10, RN = RAMP / STEP, REST = 3;
-export function levels(c, flats, o) {
+export function levels(c, flats, o, ends = []) {
   const N = Math.ceil(c.s[c.s.length - 1] / STEP), want = new Int8Array(N + 1), soft = new Float64Array(N + 1), fix = new Uint8Array(N + 1);
   for (const [t, l, min] of [['b', o.up, o.minB], ['t', -o.down, o.minT]]) if (l) for (const [a, b] of groups(c.k.filter(k => k[2] === t), 25)) if (b - a >= min) for (let i = Math.floor(a / STEP); i <= Math.min(N, Math.ceil(b / STEP)); i++) want[i] = l;
   for (const [a, b] of flats) for (let i = Math.max(0, Math.floor(a / STEP)); i <= Math.min(N, Math.ceil(b / STEP)); i++) fix[i] = 1;
-  const lo = -o.down, hi = o.up, W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
+  const lo = Math.min(-o.down, ...ends.filter(e => e != null)), hi = Math.max(o.up, ...ends.filter(e => e != null)), W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
   const sag = i => { const a = at(c, i * STEP), b = at(c, (i + RN) * STEP), m = at(c, (i + RN / 2) * STEP), L = D(a, b) || 1; return Math.abs((b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0])) / L / scale(m[1]) };
   const cum = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2); for (let i = 0; i <= N; i++) s[i + 1] = s[i] + cost(i, l + lo); return s }), fc = new Uint32Array(N + 2); for (let i = 0; i <= N; i++) fc[i + 1] = fc[i] + fix[i];
   const best = Array.from({ length: N + 1 }, () => new Float64Array(W).fill(Infinity)), prev = Array.from({ length: N + 1 }, () => new Int8Array(W)); best[0].fill(0);
-  for (let l = 0; l < W; l++) best[0][l] = cost(0, l + lo);
+  for (let l = 0; l < W; l++) best[0][l] = ends[0] != null && ends[0] !== l + lo ? Infinity : cost(0, l + lo);
   const jump = RN + REST;                                   // 坂のあとに短い平らな所を置く
   for (let i = 1; i <= N; i++) for (let l = 0; l < W; l++) {
     best[i][l] = best[i - 1][l] + cost(i, l + lo); prev[i][l] = 0;
@@ -89,7 +101,8 @@ export function levels(c, flats, o) {
       if (r < best[i][l]) { best[i][l] = r; prev[i][l] = d }
     }
   }
-  let l = 0; for (let q = 1; q < W; q++) if (best[N][q] < best[N][l]) l = q;
+  let l = 0; if (ends[1] != null) l = ends[1] - lo; else for (let q = 1; q < W; q++) if (best[N][q] < best[N][l]) l = q;
+  if (!(best[N][l] < Infinity)) throw new Error('今ある駅の高さに合わせられませんでした。もう少し先の駅までの区間を選んでください。');
   const ramps = []; for (let i = N; i > 0;) { const d = prev[i][l]; if (!d) { i--; continue } i -= jump; l -= d; ramps.unshift([i * STEP, i * STEP + RAMP, l + lo, l + lo + d]) }
   return { start: l + lo, ramps, at: s => { let v = l + lo; for (const r of ramps) if (s >= (r[0] + r[1]) / 2) v = r[3]; return v } };
 }
@@ -140,8 +153,20 @@ function curve(q, I, { tl, th }) {
 /* ---- 全体 ---- */
 export const DEFAULTS = { up: 1, down: 1, minB: 50, minT: 100, platform: 100, tol: 12, speed: true, double: true, pass: 'auto', rmin: 120 };
 const mode = (iv, a, b, share) => { const w = {}; let t = 0; for (const [x, y, z] of iv) { const d = Math.min(b, y) - Math.max(a, x); if (d > 0) { w[z] = (w[z] || 0) + d; t += d } } return t >= (b - a) * share ? +Object.keys(w).sort((x, y) => w[y] - w[x])[0] : 0 };
-export function plan(c, stops, opt = {}) {
-  const o = { ...DEFAULTS, ...opt }, L = c.s[c.s.length - 1], warn = []; let S = stops.map(s => ({ ...s }));
+export function plan(c, stops, opt = {}, base = null) {
+  const o = { ...DEFAULTS, ...opt }, warn = []; let S = stops.map(s => ({ ...s, old: same(base, s, c) }));
+  if (base) {
+    /* もう入っている部分は、はしから外す */
+    let skip = 0; const has = (a, b) => a.old && b.old && linked(base, a.old.node, b.old.node);
+    while (S.length > 1 && has(S[0], S[1])) { S.shift(); skip++ } while (S.length > 1 && has(S[S.length - 1], S[S.length - 2])) { S.pop(); skip++ }
+    if (S.length < 2) throw new Error('この区間は、もう全部入っています。'); if (skip) warn.push(`もう入っている${skip}区間は足しません`);
+    /* 線路の端にある同じ駅からは、そのまま続ける */
+    S.forEach((s, i) => { const o = s.old, z = i === S.length - 1; s.old = null; if (!o) return; if (!i || z) { const p = at(c, s.s), q = at(c, s.s + (i ? -300 : 300)), l = D(p, q) || 1; if (o.out && Number.isInteger(o.level) && ((q[0] - p[0]) * o.out[0] + (q[1] - p[1]) * o.out[1]) / l > .5) { s.old = o; return } } warn.push(`「${s.name}」はもうありますが、線路の端ではないため、別の駅として重なります`) });
+    /* 残った区間だけの線にする */
+    const a = S[0].s, b = S[S.length - 1].s, cut = v => v.map(([x, y, ...z]) => [Math.max(x, a) - a, Math.min(y, b) - a, ...z]).filter(v => v[1] > v[0]), p = between(c, a, b);
+    c = { p, s: measure(p), k: cut(c.k), v: cut(c.v), n: cut(c.n), known: c.known }; for (const s of S) s.s -= a;
+  }
+  const L = c.s[c.s.length - 1];
   /* 線の向きが急に変わる所（スイッチバックなど）は、1本の線路にできない */
   for (let s = 100; s < L - 100; s += 20) { const a = at(c, s - 80), b = at(c, s), d = at(c, s + 80), t = Math.atan2(d[1] - b[1], d[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > 2) throw new Error('線路の向きが逆になる所（スイッチバックなど）があります。その手前までの区間を選んでください。') }
   /* ホームが入らない駅は、ホームを短くするか、とばす */
@@ -149,10 +174,11 @@ export function plan(c, stops, opt = {}) {
   for (const s of S) { const p = out[out.length - 1]; if (p) { const gap = s.s - p.s, need = x => (p.end ? x : x / 2) + x / 2 + 2 * CLR + 40; let x = o.platform; while (x > 60 && need(x) > gap) x -= 20; if (need(x) > gap) { if (s === S[S.length - 1] && out.length > 1) { warn.push(`「${p.name}」は次の駅と近すぎるため、外しました`); out.pop() } else { warn.push(`「${s.name}」は前の駅と近すぎるため、外しました`); continue } } if (x < o.platform) { p.len = Math.min(p.len, x); s.len = x } } s.len = Math.min(s.len || o.platform, o.platform); s.end = !out.length; out.push(s) }
   if (out.length < 2) throw new Error('駅が2つ以上入る区間を選んでください。'); S = out; S[S.length - 1].end = true;
   /* 駅の両側に、ホームとまっすぐ並ぶ点を置く */
-  S.forEach((s, i) => { const h = s.end ? s.len + CLR : s.len / 2 + CLR; s.a = i ? s.s - h : null; s.b = i < S.length - 1 ? s.s + h : null; if (s.end) s.p = at(c, s.s); else { const p = at(c, s.a), q = at(c, s.b); s.p = lerp(p, q, (s.s - s.a) / (s.b - s.a)) } });
-  const H = levels(c, S.map(s => [s.a ?? s.s, s.b ?? s.s]), o), nodes = S.map(s => ({ name: s.name, p: s.p, level: H.at(s.s), len: s.len, s: s.s })), edges = [];
+  S.forEach((s, i) => { const h = s.end ? s.len + CLR : s.len / 2 + CLR; s.a = i ? s.s - h : null; s.b = i < S.length - 1 ? s.s + h : null; if (s.old) s.p = s.old.p; else if (s.end) s.p = at(c, s.s); else { const p = at(c, s.a), q = at(c, s.b); s.p = lerp(p, q, (s.s - s.a) / (s.b - s.a)) } });
+  const H = levels(c, S.map(s => [s.a ?? s.s, s.b ?? s.s]), o, [S[0].old?.level, S[S.length - 1].old?.level]), nodes = S.map(s => ({ name: s.name, p: s.p, level: H.at(s.s), len: s.len, s: s.s, old: s.old })), edges = [];
   for (let i = 1; i < S.length; i++) {
     const a = S[i - 1].b, b = S[i].a, q = between(c, a, b), qs = measure(q), base = a, held = [], lock = new Set();
+    for (const [j, st] of [[0, S[i - 1]], [q.length - 1, S[i]]]) if (st.old) { const h = (st.len + CLR) * scale(st.p[1]); q[j] = [st.p[0] + st.old.out[0] * h, st.p[1] + st.old.out[1] * h] }
     const put = s => { const t = s - base; let j = qs.findIndex(x => x >= t - 1); if (j < 0) j = qs.length - 1; if (Math.abs(qs[j] - t) > 1) { q.splice(j, 0, at(c, s)); qs.splice(j, 0, t); for (let h = 0; h < held.length; h++) if (held[h] >= j) held[h]++ } return j };
     const rs = H.ramps.filter(r => r[0] >= a - 1 && r[1] <= b + 1);
     for (const r of rs) { held.push(put(r[0] - 4)); held.push(put(r[1] + 4)) }
@@ -180,30 +206,94 @@ class W {
   t(t) { for (const c of t) this.b.push(c.charCodeAt(0)) }
   f(v) { this.b.push(...new Uint8Array(new Float64Array([v]).buffer)) }
 }
-export const SAVE_LEVEL = 108, BODY = 17;
+export const SAVE_LEVEL = 110, BODY = 17;
 const mm = v => Math.round(v * 1000);
-export function encode(P, { leftHand = true } = {}) {
-  const w = new W(), n = P.nodes, [lon, lat] = lonlat(n[0].p); w.t('TWT7'); w.f(+lon.toFixed(4)); w.f(+lat.toFixed(4)); w.u(BODY); w.u(2); w.u(leftHand ? 0 : 1);
-  let x = 0, y = 0; w.u(n.length); for (const q of n) { const a = mm(q.p[0]), b = mm(q.p[1]); w.i(a - x); w.i(b - y); x = a; y = b; w.i(q.level * 5); w.u(0) }
-  w.u(n.length); n.forEach((q, i) => { w.u(i ? 1 : 0); w.u(4); w.u(0); w.s(q.name) });
-  w.u(n.reduce((a, q) => a + q.faces, 0)); n.forEach((q, i) => { w.u(i ? 1 : 0); w.u(0); w.u(q.len); if (q.faces > 1) { w.u(0); w.u(1); w.u(q.len) } });
-  w.u(0); w.u(P.edges.length); let pa = 0, end = 0;
-  for (const e of P.edges) {
-    w.i(e.a - pa); w.i(e.b - e.a); pa = e.a; w.u((e.hsr ? 32 : 0) | 256); w.u(e.tracks);
-    /* 線路ごとに、向きと、両はしの番号（1から順） */
-    const way = e.tracks === 1 ? [32] : leftHand ? [65, 34] : [66, 33]; e.ends = way.map(v => { w.u(v); w.u(768); w.u(++end); w.u(++end); return [end - 1, end] });
-    w.u(e.pis.length); let x = mm(n[e.a].p[0]), y = mm(n[e.a].p[1]); for (const p of e.pis) { const a = mm(p.p[0]), b = mm(p.p[1]); w.i(a - x); w.i(b - y); x = a; y = b; w.u(mm(p.r || 0)); w.i(p.level * 5) }
-  }
-  /* 駅をはさんだ線路どうしのつながり */
-  const joint = []; for (let i = 1; i < P.edges.length; i++) { const a = P.edges[i - 1].ends, b = P.edges[i].ends; joint.push([i, a.length === b.length ? a.map((t, k) => [t[1], b[k][0]]) : a.flatMap(t => b.map(q => [t[1], q[0]]))]) }
-  w.u(joint.length); for (const [i, q] of joint) { w.u(i); w.u(q.length); for (const [a, b] of q) { w.u(a); w.u(b) } }
-  w.u(0); w.t('LUI1'); w.u(1); w.u(0);
-  const lim = P.edges.map((e, i) => [i, e.limit]).filter(e => e[1]); if (lim.length) { w.t('LPS1'); w.u(lim.length); for (const [i, v] of lim) { w.u(i); w.u(v) } }
-  w.t('LBN1'); w.u(0); w.t('LEK1'); w.u(0); return new Uint8Array(w.b);
+/* 読むほう。必要なのは線と駅の一覧だけで、路線や列車など残りはそのまま写す */
+class Rd {
+  constructor(b, i = 0) { this.b = b; this.i = i }
+  u() { let v = 0, m = 1, c; do { if (this.i >= this.b.length) throw new Error('セーブデータが途中で切れています。'); c = this.b[this.i++]; v += (c & 127) * m; m *= 128 } while (c > 127); return v }
+  n() { const v = this.u(); return v % 2 ? -(v + 1) / 2 : v / 2 }
 }
-/* サンドボックスのファイルにする（ランキングには載らない） */
-export function save(net) {
-  const h = new TextEncoder().encode(JSON.stringify({ game: 'anitabuilder', format: 1, city: 'nyc', region: 'northeast', level: SAVE_LEVEL, clock: 86400 + 7 * 3600, cash: 10000, ledger: [], mode: 'sandbox' }));
+const OLD = 'このセーブデータは古い形式です。ゲームで一度開いて保存してから、もう一度書き出してください。', NEWER = 'ゲームのセーブデータの形式が新しくなったため、このツールの更新が必要です。';
+export function readNet(b) {
+  const tag = String.fromCharCode(...b.slice(0, 4)); if (tag !== 'TWT7') throw new Error(/^TWT[4-6]$/.test(tag) ? OLD : NEWER);
+  const r = new Rd(b, 20), body = r.u(), frame = r.u(); if (body < BODY || frame !== 2) throw new Error(OLD); if (body > BODY) throw new Error(NEWER);
+  const right = r.u(), o = { b, right, pre: r.i, nodes: [], st: [], lastK: 0, lastA: 0, maxEnd: 0 };
+  const part = f => { const n = r.u(), a = r.i; for (let i = 0; i < n; i++) f(i); return { n, a, z: r.i } };
+  let x = 0, y = 0; o.N = part(() => { x += r.n(); y += r.n(); const l = r.n(); r.u(); o.nodes.push([x / 1000, y / 1000, l / 5]) }); o.x = x; o.y = y;
+  let k = 0; o.S = part(() => { k += r.u(); r.u(); r.u(); const n = r.u(); o.st.push({ node: k, name: new TextDecoder().decode(b.subarray(r.i, r.i + n)) }); r.i += n; if (k >= o.nodes.length) throw new Error(NEWER) }); o.lastS = k;
+  k = 0; o.P = part(() => { k += r.u(); const f = r.u(); if (f & 2) { r.u(); r.u(); r.u() } if (f & 4) r.u(); if (f & 8) r.u(); r.u(); if (k >= o.S.n) throw new Error(NEWER) }); o.lastK = k;
+  const ls = r.i; for (let n = r.u(); n--;) for (let m = r.u(); m--;) r.u(); o.sets = [ls, r.i];
+  let a = 0; o.edges = []; o.E = part(() => {
+    a += r.n(); const e = a + r.n(), f = r.u(), joined = f >> 8 & 1, built = f & 1; if (a < 0 || e < 0 || a >= o.nodes.length || e >= o.nodes.length || f >> 12) throw new Error(NEWER);
+    const tr = []; for (let n = r.u(); n--;) { const v = r.u(), pur = v >> 2 & 3; if (pur === 1) r.u(); const at = r.i, j = joined ? r.u() : 0; const id = [256, 512].map(q => j & q ? r.u() : 0); o.maxEnd = Math.max(o.maxEnd, ...id); tr.push({ id, j, at, z: r.i, joined }); if (v & 16) { r.n(); for (let z = r.u(); z--;) { r.u(); r.u(); r.n(); r.u() } } }
+    let px = Math.round(o.nodes[a][0] * 1000), py = Math.round(o.nodes[a][1] * 1000); const pi = []; for (let n = r.u(); n--;) { px += r.n(); py += r.n(); r.u(); pi.push([px / 1000, py / 1000, r.n() / 5]) }
+    o.edges.push({ a, b: e, built, tr, p: [o.nodes[a], ...pi, o.nodes[e]] });
+  }); o.lastA = a;
+  o.C = part(() => { r.u(); for (let n = r.u(); n--;) { o.maxEnd = Math.max(o.maxEnd, r.u(), r.u()) } });
+  o.tail = r.i; o.at = new Map(); o.edges.forEach((e, i) => { for (const n of [e.a, e.b]) { if (!o.at.has(n)) o.at.set(n, []); o.at.get(n).push(i) } }); return o;
+}
+const blank = leftHand => { const w = new W(); w.t('TWT7'); w.f(140); w.f(38); w.u(BODY); w.u(2); w.u(leftHand ? 0 : 1); for (let i = 0; i < 7; i++) w.u(0); w.t('LUI1'); w.u(1); w.u(0); w.t('LBN1'); w.u(0); w.t('LEK1'); w.u(0); return new Uint8Array(w.b) };
+/* 残りの部分に、区間ごとの最高速度（LPS1）を足す。場所がはっきり分からなければ足さない（null） */
+const TAGS = 'LUI1 LNK1 LAU1 LHS1 LBS1 LBS2 LRT1 LGR1 LGL1 LOR1 LPH1 LSP1 LFR1 LFR2 LFR3 BLD1 LBD1 LBP1 LHO1 LMN1 LBH1 LOW1 LSL1 LPC1 LTW1 LPS1 LWE1 LOS1 LPD1 LHR1 LFZ1 LSN1 LFD1 LGN1 LRA1 LWP1 LFB1 LBR1 LBT1 LBQ1 LBO1 LBE1 LBK1 LAP1 LAF1 LOF1 LBN1 LMV1 LSJ1 LPX1 LPF1 LXS1 LRW1 LFC1 LMP1 LBO2 LEX1 LRW2 LTW2 LSS1 LPF2 LXS2 LTE1 LTE2 LRS1 LBZ1 LBL1 LKU1 LXD1 LLT1 LLG1 LPN1 LEK1'.split(' '), LPS = TAGS.indexOf('LPS1');
+function limits(tail, add) {
+  if (!add.length) return tail; const at = [];
+  for (let i = 0; i + 4 <= tail.length; i++) { const c = tail[i]; if (c !== 76 && c !== 66) continue; const k = TAGS.indexOf(String.fromCharCode(c, tail[i + 1], tail[i + 2], tail[i + 3])); if (k >= 0) at.push([k, i]) }
+  if (!at.length || at.some((a, i) => i && a[0] <= at[i - 1][0])) return null;
+  const has = at.find(a => a[0] === LPS), w = new W(), put = (i, j) => { const o = new Uint8Array(i + w.b.length + tail.length - j); o.set(tail.subarray(0, i)); o.set(w.b, i); o.set(tail.subarray(j), i + w.b.length); return o };
+  if (!has) { const nx = at.find(a => a[0] > LPS); if (!nx) return null; w.t('LPS1'); w.u(add.length); for (const [i, v] of add) { w.u(i); w.u(v) } return put(nx[1], nx[1]) }
+  const r = new Rd(tail, has[1] + 4), n = r.u(), a = r.i; for (let i = 0; i < 2 * n; i++) r.u(); const nx = at.find(a => a[0] > LPS); if (r.i !== (nx ? nx[1] : tail.length)) return null;
+  w.t('LPS1'); w.u(n + add.length); for (let i = a; i < r.i; i++) w.b.push(tail[i]); for (const [i, v] of add) { w.u(i); w.u(v) } return put(has[1], r.i);
+}
+/* 計画（いくつでも）を、今のセーブの線と駅のうしろに足す。base がなければ空のゲームに足す */
+export function encode(plans, base = null, { leftHand = true } = {}) {
+  const B = readNet(base || blank(leftHand)), out = [], left = !B.right, warn = [];
+  const sec = (S, n, f) => { const w = new W(); w.u(S.n + n); out.push(new Uint8Array(w.b), ...(S.raw || [B.b.subarray(S.a, S.z)])); const v = new W(); f(v); out.push(new Uint8Array(v.b)) };
+  const N = [], E = [], J = [], late = [], pair = (n, a, b) => J.push([n, a.length === b.length ? a.map((t, k) => [t, b[k]]) : a.flatMap(t => b.map(q => [t, q]))]); let end = B.maxEnd;
+  for (const P of plans) {
+    const fresh = P.nodes.filter(q => !q.old), idx = new Map(fresh.map((q, i) => [q, B.N.n + N.length + i])), no = i => P.nodes[i].old ? P.nodes[i].old.node : idx.get(P.nodes[i]), ends = P.edges.map(e => Array.from({ length: e.tracks }, () => [++end, ++end])); N.push(...fresh); P.edges.forEach((e, i) => E.push({ ...e, a: no(e.a), b: no(e.b), A: P.nodes[e.a], ends: ends[i] }));
+    const Z = ends.length - 1, f = P.nodes[0].old, z = P.nodes[Z + 1].old;
+    for (let i = 1; i <= Z; i++) pair(no(P.edges[i].a), ends[i - 1].map(t => t[1]), ends[i].map(t => t[0]));
+    /* 今ある線路とのつながり。向きが逆の線は、並びも逆になる */
+if (f) late.push([f.node, f, ends[0].map(t => t[0])]); if (z) late.push([z.node, ends[Z].map(t => t[1]), z]);
+  }
+  /* つなぎ先の線路の端に番号がなければ、新しく付ける */
+  const fix = new Map(), idOf = o => o.tr.map(t => { if (t.id[o.end]) return t.id[o.end]; if (!fix.has(t)) fix.set(t, [...t.id]); const f = fix.get(t); return f[o.end] ||= ++end });
+  for (const [n, a, b] of late) { const x = a.tr ? idOf(a) : a, y = b.tr ? idOf(b) : b; pair(n, a.tr && !a.end ? [...x].reverse() : x, b.tr && b.end ? [...y].reverse() : y) }
+  if (fix.size) { const src = B.b.subarray(B.E.a, B.E.z), w = []; let i = 0; for (const [t, id] of [...fix].sort((a, b) => a[0].at - b[0].at)) { const v = new W(); v.u(t.j | (id[0] ? 256 : 0) | (id[1] ? 512 : 0)); for (const x of id) if (x) v.u(x); w.push(src.subarray(i, t.at - B.E.a), new Uint8Array(v.b)); i = t.z - B.E.a } w.push(src.subarray(i)); B.E.raw = w }
+  out.push(B.b.subarray(0, B.pre));
+  sec(B.N, N.length, w => { let { x, y } = B; for (const q of N) { const a = mm(q.p[0]), b = mm(q.p[1]); w.i(a - x); w.i(b - y); x = a; y = b; w.i(q.level * 5); w.u(0) } });
+  sec(B.S, N.length, w => { let k = B.lastS; N.forEach((q, i) => { w.u(B.N.n + i - k); k = B.N.n + i; w.u(4); w.u(0); w.s(q.name) }) });
+  sec(B.P, N.reduce((a, q) => a + q.faces, 0), w => { let k = B.lastK; N.forEach((q, i) => { w.u(B.S.n + i - k); k = B.S.n + i; w.u(0); w.u(q.len); if (q.faces > 1) { w.u(0); w.u(1); w.u(q.len) } }) });
+  out.push(B.b.subarray(...B.sets));
+  sec(B.E, E.length, w => { let pa = B.lastA; for (const e of E) {
+    w.i(e.a - pa); w.i(e.b - e.a); pa = e.a; w.u((e.hsr ? 32 : 0) | 256); w.u(e.tracks);
+    /* 線路ごとに、向きと、両はしの番号 */
+    (e.tracks === 1 ? [32] : left ? [65, 34] : [66, 33]).forEach((v, k) => { w.u(v); w.u(768); w.u(e.ends[k][0]); w.u(e.ends[k][1]) });
+    w.u(e.pis.length); let x = mm(e.A.p[0]), y = mm(e.A.p[1]); for (const p of e.pis) { const a = mm(p.p[0]), b = mm(p.p[1]); w.i(a - x); w.i(b - y); x = a; y = b; w.u(mm(p.r || 0)); w.i(p.level * 5) }
+  } });
+  sec(B.C, J.length, w => { for (const [i, q] of J) { w.u(i); w.u(q.length); for (const [a, b] of q) { w.u(a); w.u(b) } } });
+  const tail = B.b.subarray(B.tail), lim = limits(tail, E.map((e, i) => [B.E.n + i, e.limit]).filter(e => e[1])); if (!lim) warn.push('最高速度は入れられませんでした'); out.push(lim || tail);
+  const all = new Uint8Array(out.reduce((a, x) => a + x.length, 0)); let i = 0; for (const x of out) { all.set(x, i); i += x.length } all.warn = warn; return all;
+}
+/* 計画の線が、今ある駅や線路と重なる所 */
+export function clash(plan, base) {
+  if (!base) return { stations: [], track: 0 };
+  const near = base.st.map(s => ({ name: s.name, p: base.nodes[s.node] })), stations = plan.nodes.filter(n => near.some(s => D(s.p, n.p) / scale(n.p[1]) < 200)).map(n => n.name);
+  const G = 400, grid = new Map(); for (const e of base.edges) for (let i = 1; i < e.p.length; i++) { const a = e.p[i - 1], b = e.p[i], S = [a, b], n = Math.max(1, Math.ceil(D(a, b) / (G / 2))); for (let j = 0; j <= n; j++) { const q = lerp(a, b, j / n), k = Math.floor(q[0] / G) + ',' + Math.floor(q[1] / G); let g = grid.get(k); if (!g) grid.set(k, g = new Set()); g.add(S) } }
+  let track = 0; for (const e of plan.edges) for (let i = 1; i < e.line.length; i++) { const a = e.line[i - 1], b = e.line[i], hit = new Set(); for (const q of [a, b]) for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (const s of grid.get((Math.floor(q[0] / G) + x) + ',' + (Math.floor(q[1] / G) + y)) || []) hit.add(s); for (const [c, d] of hit) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) { track++; break } } }
+  return { stations, track };
+}
+/* ファイル全体。今のセーブに足すときも、ランキングに載らない「サンドボックス」にする */
+export async function open(file) {
+  let b = file; if (b[0] === 31 && b[1] === 139) { try { b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) } catch { throw new Error('このファイルは壊れているため、読み込めませんでした。') } }
+  if (String.fromCharCode(...b.slice(0, 4)) !== 'TWG1') throw new Error('このファイルはtrainsworldのセーブデータではありません。');
+  const n = new DataView(b.buffer, b.byteOffset).getUint32(4, true); let header; try { header = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n))) } catch { throw new Error('このファイルは壊れているため、読み込めませんでした。') }
+  if (header.format !== 1) throw new Error(NEWER); if ((header.level || 0) < SAVE_LEVEL - 16) throw new Error(OLD);
+  const net = b.slice(8 + n); return { header, net, info: readNet(net) };
+}
+export function save(net, header = null) {
+  const h = new TextEncoder().encode(JSON.stringify({ ...(header || { game: 'anitabuilder', format: 1, city: 'nyc', region: 'northeast', level: 108, clock: 86400 + 7 * 3600, cash: 10000, ledger: [] }), mode: 'sandbox' }));
   const o = new Uint8Array(8 + h.length + net.length); o.set([84, 87, 71, 49]); new DataView(o.buffer).setUint32(4, h.length, true); o.set(h, 8); o.set(net, 8 + h.length); return o;
 }
 export const gzip = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());

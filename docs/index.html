@@ -2,9 +2,10 @@
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>路線を計画にするツール</title>
 <meta name="description" content="鉄道路線図マップの路線と駅を、ブラウザゲームtrainsworldで「計画」として開けるファイルにする非公式ツール。">
-<link rel="stylesheet" href="style.css?1"></head><body>
+<link rel="stylesheet" href="style.css?2"></head><body>
 <header><h1>路線を計画にするツール</h1><p><a href="https://moyukkuma.github.io/railway-map/">鉄道路線図マップ</a>の線と駅を、<a href="https://anita.garden/trainsworld/">trainsworld</a>の「計画」にします。非公式です。いまは日本の路線だけ使えます。</p></header>
 <main>
+<section><h2>今のゲームに足す</h2><div id="base"><p>ゲームのセーブ一覧で「ファイルとしてダウンロード」したファイルを選びます。選ばなければ、新しいゲームになります。</p></div><input id="file" type="file" hidden><button type="button" id="load">セーブデータを選ぶ</button></section>
 <section><h2>路線</h2><input id="q" type="search" placeholder="路線の名前（例：大船渡線）" aria-label="路線の名前" autocomplete="off" enterkeyhint="search"><div id="hits"></div></section>
 <section id="s2" hidden><h2 id="name"></h2><div class="two"><label>ここから<select id="from"></select></label><label>ここまで<select id="to"></select></label></div>
 <details><summary>高さや駅の設定</summary>
@@ -16,8 +17,9 @@
 <label>単線の駅<select id="pass"><option value="auto">登録に合わせる</option><option value="all">全部すれ違えるようにする</option><option value="none">全部1線にする</option></select></label>
 <label class="ck"><input id="speed" type="checkbox" checked>最高速度を入れる（登録がある区間だけ）</label></details>
 <div id="out" aria-live="polite"></div></section>
-<section><h2>ゲームで開く</h2><ol><li>ゲームのメニューから「ファイルを開く」を押し、作った .save ファイルを選びます。新しいゲームとして開くので、いまのゲームは変わりません。</li><li>線と駅が「計画」で入っています。そのまま建設もできます。</li><li>いまのゲームに移すときは、選択ツールで線と駅を囲み、「コピー」から移す先の「ここにコピー」を押します。移す先を開くと、計画として入ります。</li></ol>
-<p class="note">作ったファイルは「サンドボックス」なので、ランキングには載りません。ランキングに載るゲームへ移してよいかは、作者に確認できていません。それまでは、試し用のゲームで使ってください。</p></section>
+<section id="s3" hidden><h2>足す区間</h2><div id="list"></div></section>
+<section><h2>ゲームで開く</h2><ol><li>ゲームのメニューから「ファイルを開く」を押し、作ったファイルを選びます。新しいセーブとして開くので、元のゲームは残ります。</li><li>足した線と駅が「計画」で入っています。確かめてから建設してください。</li></ol>
+<p class="note">作ったファイルは「サンドボックス」になり、ランキングには載りません。セーブデータはこのブラウザの中だけで読み、どこにも送りません。</p></section>
 </main>
 <footer><p>線と駅のデータ：<a href="https://moyukkuma.github.io/railway-map/">鉄道路線図マップ</a>（<span id="cr"></span>）。このツールはtrainsworldの作者とは関係ありません。</p></footer>
-<script type="module" src="app.js?1"></script></body></html>
+<script type="module" src="app.js?2"></script></body></html>
