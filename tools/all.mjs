@@ -4,7 +4,7 @@ import * as B from '../docs/blueprint.js';
 const [dir, out, every = 1] = process.argv.slice(2), J = f => JSON.parse(fs.readFileSync(`${dir}/${f}`)); fs.mkdirSync(out, { recursive: true });
 const I = J('index.json'), C = J('cat.json'), memo = {}, G = f => memo[f] ||= J(f), why = {}; let n = 0, ok = 0, k = 0, slow = [], dev = [];
 C.forEach((c, i) => { const cat = I.catalogs[i]; if (!cat.geo) return; for (const l of c) {
-  const g = G(`geo/${cat.key}.${l[4]}.json`).lines[l[0]]; if (!g || k++ % every) continue; n++; const t = Date.now();
+  let g; try { g = G(`geo/${cat.key}.${l[4]}.json`).lines[l[0]] } catch { continue } if (!g || k++ % every) continue; n++; const t = Date.now();
   try {
     const d = G(`detail/${cat.key}.${l[4]}.json`)[l[0]], b = d.branches?.[0]?.stations || []; if (b.length < 2) throw new Error('駅が2つない');
     const r = B.route(B.network(g), b[0].ll, b.at(-1).ll); if (!r) throw new Error('つながらない');
