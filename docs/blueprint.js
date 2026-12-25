@@ -1,5 +1,6 @@
 /* 鉄道路線図マップの線と駅を、ゲームで「計画」として開けるファイルに変える。
    画面には触らない。ブラウザでも Node でも動く（tools/make.mjs）。 */
+import { through } from './through.js?1';
 const R = 6371008.8, rad = Math.PI / 180;
 export const merc = ([lon, lat]) => [R * lon * rad, R * Math.atanh(Math.sin(lat * rad))];
 export const lonlat = ([x, y]) => [x / R / rad, Math.asin(Math.tanh(y / R)) / rad];
@@ -75,14 +76,14 @@ function same(base, st, c, o, line) {
   if (!base) return null; const p = at(c, st.s); let best = null;
   for (const s of base.st) if (s.name === st.name) { const q = base.nodes[s.node], d = D(q, p) / scale(p[1]); if (d < 300 && (!best || d < best.d)) best = { d, node: s.node, p: [q[0], q[1]], level: q[2] } }
   if (!best) return null; const es = base.at.get(best.node) || [];
-  if (es.length === 1) { const e = base.edges[es[0]], end = e.b === best.node ? 1 : 0, q = end ? e.p[e.p.length - 2] : e.p[1], l = D(q, best.p); if (l > 1 && e.tr.every(t => t.joined)) { best.out = [(best.p[0] - q[0]) / l, (best.p[1] - q[1]) / l]; best.end = end; best.tr = e.tr; best.mine = !!e.hsr === !!o.hsr && follows(base, best.node, line) } }
+  if (es.length === 1) { const e = base.edges[es[0]], end = e.b === best.node ? 1 : 0, q = end ? e.p[e.p.length - 2] : e.p[1], l = D(q, best.p); if (l > 1 && e.tr.every(t => t.joined)) { best.out = [(best.p[0] - q[0]) / l, (best.p[1] - q[1]) / l]; best.end = end; best.tr = e.tr; const f = follows(base, best.node, line); best.next = f.name; best.mine = !!e.hsr === !!o.hsr && f.on } }
   return best;
 }
 /* その線路の先にある次の駅が、これから足す路線の駅でもあるか。東京で東北新幹線と東海道新幹線をつなげないための判定 */
 function follows(base, node, line) {
   const st = new Map(base.st.map(s => [s.node, s.name])), seen = new Set([node]), q = [node];
-  while (q.length) { const n = q.pop(); for (const i of base.at.get(n) || []) { const e = base.edges[i], m = e.a === n ? e.b : e.a; if (seen.has(m)) continue; seen.add(m); if (!st.has(m)) { q.push(m); continue } const p = base.nodes[m]; return line.some(s => s.name === st.get(m) && D(merc(s.ll), p) / scale(p[1]) < 400) } }
-  return false;
+  while (q.length) { const n = q.pop(); for (const i of base.at.get(n) || []) { const e = base.edges[i], m = e.a === n ? e.b : e.a; if (seen.has(m)) continue; seen.add(m); if (!st.has(m)) { q.push(m); continue } const p = base.nodes[m]; return { name: st.get(m), on: line.some(s => s.name === st.get(m) && D(merc(s.ll), p) / scale(p[1]) < 400) } } }
+  return {};
 }
 /* 2つの駅が、ほかの駅をはさまずに線路でつながっているか */
 function sameLine(base, a, b, c, o) { return (base.at.get(a) || []).some(i => { const e = base.edges[i]; if (!!e.hsr !== !!o.hsr) return false; const n = e.p.length, m = lerp(e.p[(n - 1) >> 1], e.p[n >> 1], .5); return near(c, m)[0] < 120 }) }
@@ -161,14 +162,14 @@ function curve(q, I, { tl, th }) {
 export const DEFAULTS = { up: 1, down: 1, minB: 50, minT: 100, platform: 100, tol: 12, speed: true, double: true, pass: 'auto', rmin: 120 };
 const mode = (iv, a, b, share) => { const w = {}; let t = 0; for (const [x, y, z] of iv) { const d = Math.min(b, y) - Math.max(a, x); if (d > 0) { w[z] = (w[z] || 0) + d; t += d } } return t >= (b - a) * share ? +Object.keys(w).sort((x, y) => w[y] - w[x])[0] : 0 };
 export function plan(c, stops, opt = {}, base = null) {
-  const o = { ...DEFAULTS, ...opt }, warn = []; let S = stops.map(s => ({ ...s, old: same(base, s, c, o, o.line || []) }));
+  const o = { ...DEFAULTS, ...opt }, warn = [], could = []; let S = stops.map(s => ({ ...s, old: same(base, s, c, o, o.line || []) }));
   if (base) {
     /* もう入っている部分は、はしから外す */
     let skip = 0; const has = (a, b) => o.join !== 'never' && a.old && b.old && sameLine(base, a.old.node, b.old.node, c, o) && linked(base, a.old.node, b.old.node);
     while (S.length > 1 && has(S[0], S[1])) { S.shift(); skip++ } while (S.length > 1 && has(S[S.length - 1], S[S.length - 2])) { S.pop(); skip++ }
     if (S.length < 2) throw new Error('この区間は、もう全部入っています。'); if (skip) warn.push(`もう入っている${skip}区間は足しません`);
     /* 線路の端にある同じ駅からは、そのまま続ける */
-    S.forEach((s, i) => { const o = s.old, z = i === S.length - 1; s.old = null; if (!o) return; if (!i || z) { const p = at(c, s.s), q = at(c, s.s + (i ? -300 : 300)), l = D(p, q) || 1; if (o.out && opt.join !== 'never' && (o.mine || opt.join === 'always') && Number.isInteger(o.level) && ((q[0] - p[0]) * o.out[0] + (q[1] - p[1]) * o.out[1]) / l > .5) { s.old = o; return } } s.near = o; warn.push(`「${s.name}」はもうありますが、${!o.out ? '線路の途中の駅' : 'ちがう路線'}なので、別の駅にして横にずらします`) });
+    S.forEach((s, i) => { const o = s.old, z = i === S.length - 1; s.old = null; if (!o) return; if (!i || z) { const p = at(c, s.s), q = at(c, s.s + (i ? -300 : 300)), l = D(p, q) || 1; if (o.out && Number.isInteger(o.level) && ((q[0] - p[0]) * o.out[0] + (q[1] - p[1]) * o.out[1]) / l > .5) { if (opt.join !== 'never' && (o.mine || opt.join === 'always' || through(s.name, o.next, S[i ? i - 1 : 1].name))) { s.old = o; return } could.push({ name: s.name, next: o.next }) } } s.near = o; warn.push(`「${s.name}」はもうありますが、${!o.out ? '線路の途中の駅' : 'ちがう路線'}なので、別の駅にして横にずらします`) });
     /* 残った区間だけの線にする */
     const a = S[0].s, b = S[S.length - 1].s, cut = v => v.map(([x, y, ...z]) => [Math.max(x, a) - a, Math.min(y, b) - a, ...z]).filter(v => v[1] > v[0]), p = between(c, a, b);
     c = { p, s: measure(p), k: cut(c.k), v: cut(c.v), n: cut(c.n), known: c.known }; for (const s of S) s.s -= a;
@@ -201,7 +202,7 @@ export function plan(c, stops, opt = {}, base = null) {
   /* 単線の駅：ホームを2つにすると、ゲームがすれ違い用の線路を足す */
   const known = S.some(s => s.x); nodes.forEach((n, i) => { const near = edges.filter(e => e.a === i || e.b === i); n.faces = near.some(e => e.tracks > 1) || o.pass === 'all' || o.pass === 'auto' && (!known || S[i].x || !i || i === S.length - 1) ? 2 : 1 });
   const tight = edges.flatMap(e => e.pis.filter(p => p.r && p.r < 26)).length; if (tight) warn.push(`急すぎる曲線が${tight}か所あり、その区間はゲームで置けないことがあります`);
-  return { nodes, edges, warn, levels: H, length: S[S.length - 1].s - S[0].s, from: S[0].s };
+  return { nodes, edges, warn, could, levels: H, length: S[S.length - 1].s - S[0].s, from: S[0].s };
 }
 const lv = (H, rs, s) => { let v = null; for (const r of rs) { if (s <= r[0] + 5) { if (v == null) v = r[2] } else if (s >= r[1] - 5) v = r[3] } return v ?? H.at(s) };
 
