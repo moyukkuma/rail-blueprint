@@ -8,7 +8,7 @@ C.forEach((c, i) => { const cat = I.catalogs[i]; if (!cat.geo) return; for (cons
   try {
     const d = G(`detail/${cat.key}.${l[4]}.json`)[l[0]], b = d.branches?.[0]?.stations || []; if (b.length < 2) throw new Error('駅が2つない');
     const r = B.route(B.network(g), b[0].ll, b.at(-1).ll); if (!r) throw new Error('つながらない');
-    const P = B.plan(r, B.along(r, d.branches.flatMap(b => b.stations)), { hsr: !!l[6] }); fs.writeFileSync(`${out}/${l[0]}.net`, B.encode([P])); ok++; dev.push([Math.round(Math.max(...P.edges.map(e => e.off))), l[1]]);
+    const P = B.plan(r, B.along(r, d.branches.flatMap(b => b.stations)), { hsr: !!l[6], line: d.branches.flatMap(b => b.stations) }); fs.writeFileSync(`${out}/${l[0]}.net`, B.encode([P])); ok++; dev.push([Math.round(Math.max(...P.edges.map(e => e.off))), l[1]]);
     if (!P.edges.every(e => e.pis.every(p => p.p.every(Number.isFinite)))) throw new Error('数でない値');
   } catch (e) { const m = e.message; (why[m] ||= []).push(l[1]) }
   const ms = Date.now() - t; if (ms > 3000) slow.push(l[1] + ' ' + ms + 'ms');
