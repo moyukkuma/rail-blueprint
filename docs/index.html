@@ -7,7 +7,7 @@
 <main>
 <section><h2>今のゲームに足す</h2><div id="base"><p>ゲームのセーブ一覧で「ファイルとしてダウンロード」したファイルを選びます。選ばなければ、新しいゲームになります。</p><p class="pc">ファイルをこの画面に落としても読み込めます。</p></div><input id="file" type="file" hidden><button type="button" id="load">セーブデータを選ぶ</button></section>
 <section><h2>路線と駅を選ぶ</h2><p id="hint" aria-live="polite">地図で路線を選ぶか、名前でさがしてください。</p><input id="q" type="search" placeholder="路線の名前（例：大船渡線）" aria-label="路線の名前" autocomplete="off" enterkeyhint="search"><div id="hits"></div><iframe id="map" title="鉄道路線図マップ" allow="geolocation"></iframe></section>
-<section id="s2" hidden><h2 id="name"></h2><button type="button" id="all" aria-pressed="false">全線（全部の駅）を選ぶ</button><div class="two"><label>ここから<select id="from"></select></label><label>ここまで<select id="to"></select></label></div>
+<section id="s2" hidden><h2 id="name"></h2><button type="button" id="all" aria-pressed="false">全線（全部の駅）</button><div class="two"><label>ここから<select id="from"></select></label><label>ここまで<select id="to"></select></label></div>
 <details><summary>線路の数・高さ・駅の設定</summary>
 <label>線路の数<select id="tracks"><option value="0">実際に合わせる</option><option value="1">全部単線</option><option value="2">全部複線</option><option value="4">全部複々線</option></select></label>
 <label>複々線の並び<select id="quad"><option value="dir">方向別（同じ向きの線路がとなりどうし）</option><option value="line">線路別（複線を2組ならべる）</option></select></label>
@@ -24,5 +24,5 @@
 <section><h2>ゲームで開く</h2><ol><li>ゲームのメニューから「ファイルを開く」を押し、作ったファイルを選びます。新しいセーブとして開くので、元のゲームは残ります。</li><li>足した線と駅が「計画」で入っています。確かめてから建設してください。</li></ol>
 <p class="note">作ったファイルには「改造」の印が付くため、「ふつう」でも「サンドボックス」でも、ランキングには載りません。元のセーブには印は付きません。セーブデータはこのブラウザの中だけで読み、どこにも送りません。</p></section>
 </main>
-<footer><p>線と駅のデータ：<a href="https://moyukkuma.github.io/railway-map/">鉄道路線図マップ</a>（<span id="cr"></span>）。このツールはtrainsworldの作者とは関係ありません。版：12月27日 10回目</p></footer>
-<script type="module" src="app.js?15"></script></body></html>
+<footer><p>線と駅のデータ：<a href="https://moyukkuma.github.io/railway-map/">鉄道路線図マップ</a>（<span id="cr"></span>）。このツールはtrainsworldの作者とは関係ありません。版：12月28日</p></footer>
+<script type="module" src="app.js?16"></script></body></html>

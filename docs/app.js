@@ -25,7 +25,7 @@ async function find() {
 }
 async function pick(id, from, to, map) {
   await ready; const l = lines.find(x => x.id === id); if (!l) { $('hits').innerHTML = '<p class="warn">この路線は、まだ使えません。</p>'; return }
-  if (!map) say({ type: 'line', id }); link = {}; share = ''; full = false; const me = ++seq; step = 0; $('hits').innerHTML = ''; $('q').value = l.name; $('s2').hidden = false; $('name').textContent = l.name; $('out').innerHTML = '<p>読み込んでいます…</p>'; $('from').innerHTML = $('to').innerHTML = ''; cur = null;
+  if (!map) say({ type: 'line', id }); link = {}; share = ''; full = !(from && to); const me = ++seq; step = 0; $('hits').innerHTML = ''; $('q').value = l.name; $('s2').hidden = false; $('name').textContent = l.name; $('out').innerHTML = '<p>読み込んでいます…</p>'; $('from').innerHTML = $('to').innerHTML = ''; cur = null;
   history.replaceState(null, '', '#line=' + encodeURIComponent(id)); hint();
   try {
     const [d, g] = await Promise.all([get(`detail/${l.key}.${l.shard}.json?v=${l.v}`), get(`geo/${l.key}.${l.shard}.json?v=${l.geo}`)]); if (me !== seq) return;
@@ -34,7 +34,7 @@ async function pick(id, from, to, map) {
     if (st.length < 2 || !g.lines[id]) { $('out').innerHTML = '<p class="warn">この路線には駅の登録が足りないため、使えません。</p>'; return }
     let n = 0; const op = br.map(b => `<optgroup label="${esc(b.t)}">${b.s.map(s => `<option value="${n++}">${esc(s.name)}</option>`).join('')}</optgroup>`).join(''); $('from').innerHTML = $('to').innerHTML = op;
     $('from').value = Math.max(0, st.findIndex(s => s.name === from)); const e = st.findIndex(s => s.name === to); $('to').value = e >= 0 ? e : Math.min(br[0].s.length - 1, 5);
-    cur = { l, st, net: network(g.lines[id]) }; if (from && to) step = 2; hint(); make();
+    cur = { l, st, net: network(g.lines[id]) }; if (from && to || full) step = 2; hint(); make();
   } catch (e) { console.error(e); if (me === seq) $('out').innerHTML = '<p class="warn">この路線のデータを読み込めませんでした。もう一度選んでください。</p>' }
 }
 /* 区間（全線のときは何本か）を順に足す。net は足す前のデータ */
@@ -78,7 +78,7 @@ function profile(P) {
 const say = m => { if (m.type === 'line') last = m; if (live) $('map').contentWindow.postMessage({ rail: 1, ...m }, new URL(MAP, location.href).origin) };
 /* マウスで使うときは「タッチ」を「クリック」と書く */
 const tap = t => matchMedia('(hover:hover) and (pointer:fine)').matches ? t.replace(/タッチ/g, 'クリック') : t;
-const hint = () => $('hint').textContent = tap(!$('name').textContent ? '地図で路線をタッチするか、名前でさがしてください。' : ['はじめの駅を、地図でタッチしてください（下の一覧でも選べます）。', '終わりの駅をタッチしてください。', '駅をタッチすると、はじめから選び直せます。'][step]);
+const hint = () => $('hint').textContent = tap(!$('name').textContent ? '地図で路線をタッチするか、名前でさがしてください。' : ['はじめの駅を、地図でタッチしてください（下の一覧でも選べます）。', '終わりの駅をタッチしてください。', full ? '全線を選びました。一部だけにするときは、駅をタッチしてください。' : '駅をタッチすると、はじめから選び直せます。'][step]);
 const LV = l => l > 0 ? '#2b7fd0' : l < 0 ? '#a2497e' : '#14211f';
 function draw(V) {
   if (!live) return; const F = [], line = (c, p) => F.push({ type: 'Feature', properties: { c }, geometry: { type: 'LineString', coordinates: p.map(q => lonlat(q).map(v => +v.toFixed(6))) } });
@@ -93,7 +93,7 @@ addEventListener('message', e => {
   if (e.source !== $('map').contentWindow || e.origin !== new URL(MAP, location.href).origin || !e.data?.rail) return; const m = e.data;
   if (m.type === 'ready') { live = true; if (last) say(last); if (cur) make(); else draw(null) }
   if (m.type === 'line') pick(m.id, null, null, true);
-  if (m.type === 'clear') { seq++; cur = made = null; $('s2').hidden = true; $('name').textContent = ''; $('q').value = ''; draw(null); hint() }
+  if (m.type === 'clear') { seq++; cur = made = null; clear(); hint() }
   if (m.type === 'station' && cur) {
     let b = -1, bd = 1; cur.st.forEach((s, i) => { const d = Math.hypot(s.ll[0] - m.ll[0], s.ll[1] - m.ll[1]) + (s.name === m.name || s.label === m.name ? 0 : .003); if (d < bd) { bd = d; b = i } }); if (b < 0 || bd > .02) return;
     full = false; if (step !== 1) { $('from').value = b; $('all').setAttribute('aria-pressed', false); step = 1; made = null; draw(null); $('out').innerHTML = `<p>「${esc(cur.st[b].name)}」から。終わりの駅を選んでください。</p>` } else { $('to').value = b; step = 2; make() } hint();
@@ -104,9 +104,11 @@ let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(find, 150) };
 $('q').onkeydown = e => { if (e.key === 'Enter') $('hits').querySelector('button')?.click() };
 $('hits').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id) };
 for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'pass', 'blank', 'tracks', 'quad', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
-$('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); $('hint').textContent = full ? tap('全線を選びました。駅をタッチすると、区間を選び直せます。') : $('hint').textContent; if (!full) hint() };
+$('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); hint() };
 /* 保存する名前。自分で変えるまでは、路線の名前から付ける */
 let fname = ''; const clean = t => t.replace(/\.save$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim(), auto = () => clean((base ? base.file.replace(/\.[^.]*$/, '') + '_追加' : [...new Set(items.map(i => i.name))].slice(0, 2).join('_')).replace(/[^\p{L}\p{N} ._-]/gu, '_'));
+/* 選んでいた路線を外す。足した線は地図に残る */
+const clear = () => { $('s2').hidden = true; $('name').textContent = ''; $('q').value = ''; $('hits').innerHTML = ''; $('out').innerHTML = ''; full = false; step = 0; draw(null); history.replaceState(null, '', location.pathname) };
 /* 足す区間を、上から順にたし直す（1つ消したときも、つながりを決め直す） */
 function apply() {
   let net = base?.net || null, lost = []; const ok = [];
@@ -116,7 +118,7 @@ function apply() {
   $('list').innerHTML = items.map((it, i) => `<div class="item"><span>${esc(it.name)}<small>${it.full ? '全線' : `${esc(it.n[0].name)}〜${esc(it.n.at(-1).name)}`}・${(it.len / 1000).toFixed(1)}km・${it.size}駅</small></span><button type="button" data-del="${i}">外す</button></div>`).join('') + lost.map(n => `<p class="warn">${esc(n)}は、足せなくなったため外しました。</p>`).join('') + (items.length ? `<label>ゲームの種類<select id="mode"><option value="normal">ふつう（お金を使って建設）</option><option value="sandbox"${mode === 'sandbox' ? ' selected' : ''}>サンドボックス</option></select></label>` : '') + (items.length ? `<label>保存するファイルの名前<span class="fn"><input id="fname" type="text" value="${esc(fname || auto())}" autocomplete="off" spellcheck="false"><span>.save</span></span></label>` : '') + (items.length ? '<button class="go" type="button" id="dl">ファイルを作る</button>' : '');
   if (cur) make();
 }
-$('out').onclick = e => { if (e.target.id !== 'add' || !made) return; items.push(made); apply(); draw(null); step = 0; $('hint').textContent = '足しました。続けて別の路線や駅も選べます。'; $('out').innerHTML = '<p>足しました。</p>'; $('s3').scrollIntoView({ behavior: 'smooth', block: 'nearest' }) };
+$('out').onclick = e => { if (e.target.id !== 'add' || !made) return; items.push(made); cur = made = null; seq++; apply(); clear(); say({ type: 'line', id: null }); $('hint').textContent = tap('足しました。続けて、地図で次の路線をタッチするか、名前でさがしてください。'); $('s3').scrollIntoView({ behavior: 'smooth', block: 'nearest' }) };
 $('out').onchange = e => { const n = e.target.dataset.end; if (n) { link[n] = e.target.value; make() } else if ('share' in e.target.dataset) { share = e.target.value; make() } };
 $('list').oninput = e => { if (e.target.id === 'fname') fname = clean(e.target.value) };
 $('list').onchange = e => { if (e.target.id === 'mode') mode = e.target.value };
