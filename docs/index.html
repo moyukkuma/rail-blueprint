@@ -16,7 +16,7 @@
 <label>トンネル<select id="down"><option value="1">1段下げる</option><option value="2">2段下げる</option><option value="0">地上のまま</option></select></label>
 <label>下げるトンネルの長さ<select id="minT"><option value="100">100m以上</option><option value="0">すべて</option><option value="300">300m以上</option><option value="1000">1km以上</option></select></label>
 <label>計画線・登録がない線<select id="blank"><option value="0">データのとおり</option><option value="-1">全体をトンネルにする</option><option value="1">全体を高架にする</option></select></label>
-<label>ホームの長さ<select id="platform"><option>60</option><option selected>100</option><option>160</option><option>200</option><option>260</option><option>400</option></select></label>
+<label>ホームの長さ（両数）<select id="platform"><option value="0">駅ごとに実際に合わせる</option><option value="-1">路線でいちばん長い両数にそろえる</option><option value="60">全部3両</option><option value="80">全部4両</option><option value="100">全部5両</option><option value="120">全部6両</option><option value="160">全部8両</option><option value="200">全部10両</option><option value="240">全部12両</option><option value="300">全部15両</option><option value="320">全部16両</option><option value="400">全部20両</option></select></label>
 <label>単線の駅<select id="pass"><option value="auto">登録に合わせる</option><option value="all">全部すれ違えるようにする</option><option value="none">全部1線にする</option></select></label>
 <label class="ck"><input id="speed" type="checkbox" checked>最高速度を入れる（登録がある区間だけ）</label></details>
 <div id="out" aria-live="polite"></div></section>
@@ -24,5 +24,5 @@
 <section><h2>ゲームで開く</h2><ol><li>ゲームのメニューから「ファイルを開く」を押し、作ったファイルを選びます。新しいセーブとして開くので、元のゲームは残ります。</li><li>足した線と駅が「計画」で入っています。確かめてから建設してください。</li></ol>
 <p class="note">作ったファイルには「改造」の印が付くため、「ふつう」でも「サンドボックス」でも、ランキングには載りません。元のセーブには印は付きません。セーブデータはこのブラウザの中だけで読み、どこにも送りません。</p></section>
 </main>
-<footer><p>線と駅のデータ：<a href="https://moyukkuma.github.io/railway-map/">鉄道路線図マップ</a>（<span id="cr"></span>）。このツールはtrainsworldの作者とは関係ありません。版：12月28日</p></footer>
-<script type="module" src="app.js?16"></script></body></html>
+<footer><p>線と駅のデータ：<a href="https://moyukkuma.github.io/railway-map/">鉄道路線図マップ</a>（<span id="cr"></span>）。このツールはtrainsworldの作者とは関係ありません。版：12月28日 2回目</p></footer>
+<script type="module" src="app.js?17"></script></body></html>

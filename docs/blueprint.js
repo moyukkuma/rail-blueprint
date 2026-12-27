@@ -68,7 +68,7 @@ export function route(net, A, B) {
 /* 駅を、線の上の順番にならべる */
 export function along(c, stations) {
   const m = new Map(), L = c.s[c.s.length - 1];
-  for (const st of stations) { const [d, s] = near(c, merc(st.ll)); if (d > OFF) continue; const o = m.get(st.name); if (!o || d < o.d) m.set(st.name, { name: st.name, x: st.exchange, d, s: Math.max(0, Math.min(L, s)) }) }
+  for (const st of stations) { const [d, s] = near(c, merc(st.ll)); if (d > OFF) continue; const o = m.get(st.name); if (!o || d < o.d) m.set(st.name, { name: st.name, x: st.exchange, c: st.c, d, s: Math.max(0, Math.min(L, s)) }) }
   return [...m.values()].sort((a, b) => a.s - b.s);
 }
 
@@ -275,7 +275,7 @@ function curve(q, I, { tl, th }) {
 }
 
 /* ---- 全体 ---- */
-export const DEFAULTS = { up: 1, down: 1, minB: 50, minT: 100, platform: 100, tol: 12, speed: true, tracks: 0, quad: 'dir', pass: 'auto', rmin: 120 };
+export const DEFAULTS = { up: 1, down: 1, minB: 50, minT: 100, platform: 0, cars: 0, tol: 12, speed: true, tracks: 0, quad: 'dir', pass: 'auto', rmin: 120 };
 const mode = (iv, a, b, share) => { const w = {}; let t = 0; for (const [x, y, z] of iv) { const d = Math.min(b, y) - Math.max(a, x); if (d > 0) { w[z] = (w[z] || 0) + d; t += d } } return t >= (b - a) * share ? +Object.keys(w).sort((x, y) => w[y] - w[x])[0] : 0 };
 /* 線路の数。o.tracks が 1・2・4 ならその数、0 なら登録に合わせる（複々線は、区間の6割より多くが4本以上のとき） */
 function count(c, a, b, o) {
@@ -297,6 +297,7 @@ export function plans(c, stops, opt = {}, base = null) {
 }
 export function plan(c, stops, opt = {}, base = null) {
   const o = { ...DEFAULTS, ...opt }, warn = [], ends = [], moved = [];
+  const given = c;
   /* つくりの登録がほとんどない線（計画線など）は、選んだ高さを全体に使う */
   if (o.blank && (c.known < .5 || c.plan)) c = { ...c, n: [[0, c.s[c.s.length - 1], 2]], k: [[0, c.s[c.s.length - 1], o.blank > 0 ? 'b' : 't', o.blank]] };
   let S = stops.map(s => ({ ...s, old: same(base, s, c) }));
@@ -322,7 +323,16 @@ export function plan(c, stops, opt = {}, base = null) {
   for (let s = 100; s < L - 100; s += 20) { const a = at(c, s - 80), b = at(c, s), d = at(c, s + 80), t = Math.atan2(d[1] - b[1], d[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > 2) throw new Error('線路の向きが逆になる所（スイッチバックなど）があります。その手前までの区間を選んでください。') }
   /* ホームが入らない駅は、ホームを短くするか、とばす */
   const CLR = 30, out = [];
-  for (const s of S) { const p = out[out.length - 1]; if (p) { const gap = s.s - p.s, need = x => (p.end ? x : x / 2) + x / 2 + 2 * CLR + 40; let x = o.platform; while (x > 60 && need(x) > gap) x -= 20; if (need(x) > gap) { if (s === S[S.length - 1] && out.length > 1) { warn.push(`「${p.name}」は次の駅と近すぎるため、外しました`); out.pop() } else { warn.push(`「${s.name}」は前の駅と近すぎるため、外しました`); continue } } if (x < o.platform) { p.len = Math.min(p.len, x); s.len = x } } s.len = Math.min(s.len || o.platform, o.platform); s.end = !out.length; out.push(s) }
+  /* ホームの長さ。1両20m。o.platform が 0 なら駅ごとの両数、-1 なら路線でいちばん長い両数にそろえる */
+  const cars = s => +o.platform > 0 ? +o.platform : Math.max(60, Math.min(400, 20 * ((+o.platform < 0 ? o.cars : s.c || o.cars) || 5)));
+  for (const s of S) {
+    const p = out[out.length - 1]; s.len = o.short?.has(s.name) ? Math.min(100, cars(s)) : cars(s);
+    if (p) {
+      const gap = s.s - p.s, need = () => (p.end ? p.len : p.len / 2) + s.len / 2 + 2 * CLR + 40, was = [p.len, s.len]; while (need() > gap && Math.max(p.len, s.len) > 60) p.len > s.len ? p.len -= 20 : s.len -= 20;
+      if (need() > gap) { p.len = was[0]; if (s === S[S.length - 1] && out.length > 1) { warn.push(`「${p.name}」は次の駅と近すぎるため、外しました`); out.pop(); s.len = was[1] } else { warn.push(`「${s.name}」は前の駅と近すぎるため、外しました`); continue } }
+    }
+    s.end = !out.length; out.push(s);
+  }
   if (out.length < 2) throw new Error('駅が2つ以上入る区間を選んでください。'); S = out; S[S.length - 1].end = true;
   /* 駅の両側に、ホームとまっすぐ並ぶ点を置く */
   S.forEach((s, i) => { const h = s.end ? s.len + CLR : s.len / 2 + CLR; s.a = i ? s.s - h : null; s.b = i < S.length - 1 ? s.s + h : null; if (s.old) s.p = s.old.p; else if (s.end) s.p = at(c, s.s); else { const p = at(c, s.a), q = at(c, s.b); s.p = lerp(p, q, (s.s - s.a) / (s.b - s.a)) }
@@ -346,8 +356,11 @@ export function plan(c, stops, opt = {}, base = null) {
   if (!+o.tracks) { const T = edges.map(e => e.tracks), km = e => e.to - e.from; edges.forEach((e, i) => { if (T[i] === 2 && T[i - 1] === 4 && T[i + 1] === 4 && km(e) < 2500) e.tracks = 4 }); const U = edges.map(e => e.tracks); edges.forEach((e, i) => { if (U[i] === 4 && U[i - 1] !== 4 && U[i + 1] !== 4 && km(e) < 2500) e.tracks = 2 }) }
   /* 単線の駅：ホームを2つにすると、ゲームがすれ違い用の線路を足す */
   const known = S.some(s => s.x); nodes.forEach((n, i) => { const near = edges.filter(e => e.a === i || e.b === i); n.faces = near.some(e => e.tracks > 1) || o.pass === 'all' || o.pass === 'auto' && (!known || S[i].x || !i || i === S.length - 1) ? 2 : 1 });
-  const tight = edges.flatMap(e => e.pis.filter(p => p.r && p.r < 26)).length; if (tight) warn.push(`急すぎる曲線が${tight}か所あり、その区間はゲームで置けないことがあります`);
-  return { nodes, edges, quad: o.quad, warn, ends, levels: H, length: S[S.length - 1].s - S[0].s, from: S[0].s };
+  const tight = edges.flatMap(e => e.pis.filter(p => p.r && p.r < 26)).length;
+  /* 急な曲線が残ったら、そのとなりの駅のホームを5両までにして、もう一度だけ作る */
+  if (tight && !opt.short) { const n = new Set(edges.filter(e => e.pis.some(p => p.r && p.r < 26)).flatMap(e => [S[e.a].name, S[e.b].name])); if (S.some(s => n.has(s.name) && s.len > 100)) { const P = plan(given, stops, { ...opt, short: n }, base); if (!P.tight) return P } }
+  if (tight) warn.push(`急すぎる曲線が${tight}か所あり、その区間はゲームで置けないことがあります`);
+  return { nodes, edges, tight, quad: o.quad, warn, ends, levels: H, length: S[S.length - 1].s - S[0].s, from: S[0].s };
 }
 const lv = (H, rs, s) => { let v = null; for (const r of rs) { if (s <= r[0] + 5) { if (v == null) v = r[2] } else if (s >= r[1] - 5) v = r[3] } return v ?? H.at(s) };
 
