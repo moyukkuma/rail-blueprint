@@ -19,3 +19,6 @@ header,main,footer{max-width:none;margin:0;padding-left:16px;padding-right:16px}
 #map{position:fixed;left:0;top:0;width:calc(100vw - var(--side));width:calc(100% - var(--side));height:100vh;margin:0;border:0;border-right:1px solid var(--rule);border-radius:0}
 section{padding:14px 16px}input[type=search],select,button{min-height:40px}#hits{max-height:300px;overflow:auto}
 }
+.pc{display:none}.fn{display:flex;align-items:center;gap:8px}.fn input{flex:1;min-width:0;font:inherit;font-size:16px;color:var(--ink);min-height:46px;border:1.5px solid var(--rule);border-radius:10px;background:var(--bg);padding:0 12px}
+@media (hover:hover) and (pointer:fine){.pc{display:block}}
+.drag #map{pointer-events:none}.drag::after{content:"ここに落とすと、セーブデータを読み込みます";position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:light-dark(#0a6c8fd9,#0f1719e6);color:#fff;font-size:22px;font-weight:700;border:4px dashed #fff;pointer-events:none}

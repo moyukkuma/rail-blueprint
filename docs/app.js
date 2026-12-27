@@ -1,5 +1,5 @@
 /* 画面。データは鉄道路線図マップが公開しているものを、そのつど読む（ここには写しを置かない） */
-import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?9';
+import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?10';
 const BASE = location.hostname === 'localhost' ? '/railway-map/data/' : 'https://moyukkuma.github.io/railway-map/data/';
 const MAP = (location.hostname === 'localhost' ? '' : 'https://moyukkuma.github.io') + '/railway-map/';
 /* 新しいゲームを左側通行で始める地域（列車が左を走る国） */
@@ -58,7 +58,7 @@ function make() {
     made = it; draw(V); const hit = { track: V.reduce((n, p) => n + clash(p, now?.info).track, 0) };
     const e = all('edges'), km = f => e.filter(f).reduce((s, x) => s + x.to - x.from, 0) / 1000, tot = V.reduce((n, p) => n + p.length, 0) / 1000, lim = e.filter(x => x.limit), dbl = km(x => x.tracks > 1);
     const info = [`${tot.toFixed(1)}km`, `${all('nodes').length - joined(V)}駅`, dbl > tot * .99 ? '複線' : dbl ? `複線${dbl.toFixed(1)}km` : '単線', lim.length ? `最高速度あり ${km(x => x.limit).toFixed(1)}km` : '最高速度の登録なし'];
-    const w = [...R.warn]; if (W?.lost.length) w.push(`線路の向きや登録の都合で、入れられない駅があります（${W.lost.slice(0, 5).join('、')}${W.lost.length > 5 ? 'など' : ''}）`); if (hit.track) w.push(`今ある線路と交わる所が${hit.track}か所あります。建設の前に高さを確かめてください`);  if (it.runs.every(x => x.c.known < .5)) w.push('トンネルや橋の登録がほとんどない線です。「高さや駅の設定」の「登録がない線」で、全体をトンネルや高架にできます');
+    const w = [...R.warn]; if (W?.lost.length) w.push(`線路の向きや登録の都合で、入れられない駅があります（${W.lost.slice(0, 5).join('、')}${W.lost.length > 5 ? 'など' : ''}）`); if (hit.track) w.push(`今ある線路と交わる所が${hit.track}か所あります。建設の前に高さを確かめてください`);  const pl = Math.max(...it.runs.map(x => x.c.plan || 0)); if (pl) w.push(pl > 1 ? 'まだ造り方が決まっていない線です。高さと線路の数は推定です（「高さや駅の設定」の「計画線」で変えられます）' : '高さと線路の数は、計画で示されている形をもとにした概略です'); if (it.runs.every(x => x.c.known < .5)) w.push('トンネルや橋の登録がほとんどない線です。「高さや駅の設定」の「計画線」で、全体をトンネルや高架にできます');
     $('out').innerHTML = `<p class="sum">${info.join('・')}</p>${pick}${V.map(P => (live ? "" : shape(P)) + profile(P)).join("")}<div class="key"><span><i style="background:var(--up)"></i>高架</span><span><i style="background:var(--dn)"></i>トンネル</span><span><i style="background:currentColor"></i>地上</span></div>${R.ends.map(q => `<label>「${esc(q.name)}」のつなぎ方<select data-end="${esc(q.name)}"><option value="no">つなげない（別の駅を横に置く）</option>${q.list.map(x => `<option value="${esc(x.key)}"${x.key === q.on ? ' selected' : ''}>${x.branch ? `つなげる：${x.next ? esc(x.next) + 'から来る線路の' : ''}枝分かれ${x.name === q.name ? '' : `（${esc(x.name)}）`}` : `今ある「${esc(x.name)}」につなげる（${x.next ? esc(x.next) + '方面の' : ''}${x.hsr ? '高速鉄道' : '線路'}）`}</option>`).join('')}</select></label>`).join('')}${w.map(x => `<p class="warn">${esc(x)}。</p>`).join('')}<button class="go" type="button" id="add">この区間を足す</button>`;
   } catch (e) { if (!/[ぁ-ん]/.test(e.message)) console.error(e); no(/[ぁ-ん]/.test(e.message) ? e.message : 'この区間は変換できませんでした。別の区間を選んでください。') }
 }
@@ -105,27 +105,37 @@ $('q').onkeydown = e => { if (e.key === 'Enter') $('hits').querySelector('button
 $('hits').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id) };
 for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'pass', 'blank', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
 $('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); $('hint').textContent = full ? tap('全線を選びました。駅をタッチすると、区間を選び直せます。') : $('hint').textContent; if (!full) hint() };
+/* 保存する名前。自分で変えるまでは、路線の名前から付ける */
+let fname = ''; const clean = t => t.replace(/\.save$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim(), auto = () => clean((base ? base.file.replace(/\.[^.]*$/, '') + '_追加' : [...new Set(items.map(i => i.name))].slice(0, 2).join('_')).replace(/[^\p{L}\p{N} ._-]/gu, '_'));
 /* 足す区間を、上から順にたし直す（1つ消したときも、つながりを決め直す） */
 function apply() {
   let net = base?.net || null, lost = []; const ok = [];
   for (const it of items) try { const R = build(it, net); if (R.error) throw new Error(R.error); const V = R.parts; net = R.net; if (R.share) it.opt.share = R.share.mode; ok.push(Object.assign(it, { n: V.flatMap(p => p.nodes), size: V.flatMap(p => p.nodes).length - joined(V), len: V.reduce((n, p) => n + p.length, 0) })) } catch (e) { if (!/[ぁ-ん]/.test(e.message)) console.error(e); lost.push(it.name) }
   items = ok; now = net ? { net, info: readNet(net) } : null;
   $('s3').hidden = !items.length && !lost.length;
-  $('list').innerHTML = items.map((it, i) => `<div class="item"><span>${esc(it.name)}<small>${it.full ? '全線' : `${esc(it.n[0].name)}〜${esc(it.n.at(-1).name)}`}・${(it.len / 1000).toFixed(1)}km・${it.size}駅</small></span><button type="button" data-del="${i}">外す</button></div>`).join('') + lost.map(n => `<p class="warn">${esc(n)}は、足せなくなったため外しました。</p>`).join('') + (items.length ? `<label>ゲームの種類<select id="mode"><option value="normal">ふつう（お金を使って建設）</option><option value="sandbox"${mode === 'sandbox' ? ' selected' : ''}>サンドボックス</option></select></label>` : '') + (items.length ? '<button class="go" type="button" id="dl">ファイルを作る</button>' : '');
+  $('list').innerHTML = items.map((it, i) => `<div class="item"><span>${esc(it.name)}<small>${it.full ? '全線' : `${esc(it.n[0].name)}〜${esc(it.n.at(-1).name)}`}・${(it.len / 1000).toFixed(1)}km・${it.size}駅</small></span><button type="button" data-del="${i}">外す</button></div>`).join('') + lost.map(n => `<p class="warn">${esc(n)}は、足せなくなったため外しました。</p>`).join('') + (items.length ? `<label>ゲームの種類<select id="mode"><option value="normal">ふつう（お金を使って建設）</option><option value="sandbox"${mode === 'sandbox' ? ' selected' : ''}>サンドボックス</option></select></label>` : '') + (items.length ? `<label>保存するファイルの名前<span class="fn"><input id="fname" type="text" value="${esc(fname || auto())}" autocomplete="off" spellcheck="false"><span>.save</span></span></label>` : '') + (items.length ? '<button class="go" type="button" id="dl">ファイルを作る</button>' : '');
   if (cur) make();
 }
 $('out').onclick = e => { if (e.target.id !== 'add' || !made) return; items.push(made); apply(); draw(null); step = 0; $('hint').textContent = '足しました。続けて別の路線や駅も選べます。'; $('out').innerHTML = '<p>足しました。</p>'; $('s3').scrollIntoView({ behavior: 'smooth', block: 'nearest' }) };
 $('out').onchange = e => { const n = e.target.dataset.end; if (n) { link[n] = e.target.value; make() } else if ('share' in e.target.dataset) { share = e.target.value; make() } };
+$('list').oninput = e => { if (e.target.id === 'fname') fname = clean(e.target.value) };
 $('list').onchange = e => { if (e.target.id === 'mode') mode = e.target.value };
 $('list').onclick = async e => {
   const d = e.target.dataset.del; if (d != null) { items.splice(+d, 1); return apply() }
-  if (e.target.id !== 'dl' || !now) return; const file = `${base ? base.file.replace(/\.[^.]*$/, '') + '_追加' : items.map(i => i.name).slice(0, 2).join('_')}.save`.replace(/[^\p{L}\p{N} ._-]/gu, '_');
+  if (e.target.id !== 'dl' || !now) return; const file = (clean($('fname').value) || auto()) + '.save';
   const u = URL.createObjectURL(new Blob([await gzip(save(now.net, base?.header, mode))], { type: 'application/octet-stream' })), a = document.createElement('a'); a.href = u; a.download = file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); e.target.textContent = 'ファイルを作りました（もう一度作る）';
 };
 $('load').onclick = () => $('file').click();
-$('file').onchange = async () => {
-  const f = $('file').files[0]; $('file').value = ''; if (!f) return;
-  try { const o = await open(new Uint8Array(await f.arrayBuffer())); base = { ...o, file: f.name }; mode = o.header.mode === 'sandbox' ? 'sandbox' : 'normal'; $('base').innerHTML = `<p class="sum">${esc(f.name)}</p><p>駅${o.info.st.length}・線路${o.info.edges.length}本を読み込みました。このセーブに足します。</p>${(o.header.level || 0) > 110 ? '<p class="warn">ゲームが新しくなっています。できたファイルを開いて、元の路線がそろっているか確かめてください。</p>' : ''}`; $('load').textContent = '別のセーブデータを選ぶ'; apply() }
+$('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; read(f) };
+async function read(f) {
+  if (!f) return;
+  try { const o = await open(new Uint8Array(await f.arrayBuffer())); base = { ...o, file: f.name }; mode = o.header.mode === 'sandbox' ? 'sandbox' : 'normal'; $('base').innerHTML = `<p class="sum">${esc(f.name)}</p><p>駅${o.info.st.length}・線路${o.info.edges.length}本を読み込みました。このセーブに足します。</p>${(o.header.level || 0) > 118 ? '<p class="warn">ゲームが新しくなっています。できたファイルを開いて、元の路線がそろっているか確かめてください。</p>' : ''}`; $('load').textContent = '別のセーブデータを選ぶ'; apply() }
   catch (e) { if (!/[ぁ-ん]/.test(e.message)) console.error(e); $('base').innerHTML = `<p class="warn">${esc(/[ぁ-ん]/.test(e.message) ? e.message : 'このセーブデータは読み込めませんでした。')}</p>` }
-};
+}
+/* ファイルを画面のどこに落としても読み込む。地図（iframe）の上でも受け取れるように、運んでいる間は地図を反応させない */
+const hold = e => [...(e.dataTransfer?.types || [])].includes('Files'), drag = on => document.body.classList.toggle('drag', on); let dt;
+const over = e => { if (!hold(e)) return; e.preventDefault(); drag(true); clearTimeout(dt); dt = setTimeout(() => drag(false), 400) };
+for (const t of ['dragenter', 'dragover']) addEventListener(t, over);
+addEventListener('drop', e => { if (!hold(e)) return; e.preventDefault(); clearTimeout(dt); drag(false); read(e.dataTransfer.files[0]) });
+$('map').addEventListener('load', () => { try { const w = $('map').contentWindow; for (const t of ['dragenter', 'dragover']) w.addEventListener(t, over); w.addEventListener('drop', e => { e.preventDefault(); drag(false); read(e.dataTransfer.files[0]) }) } catch {} });
 { const h = new URLSearchParams(location.hash.slice(1)), l = h.get('line'); if (l) pick(l, h.get('from'), h.get('to')).catch(() => {}) }
