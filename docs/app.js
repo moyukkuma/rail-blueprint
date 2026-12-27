@@ -1,5 +1,5 @@
 /* 画面。データは鉄道路線図マップが公開しているものを、そのつど読む（ここには写しを置かない） */
-import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?11';
+import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?12';
 const BASE = location.hostname === 'localhost' ? '/railway-map/data/' : 'https://moyukkuma.github.io/railway-map/data/';
 const MAP = (location.hostname === 'localhost' ? '' : 'https://moyukkuma.github.io') + '/railway-map/';
 /* 新しいゲームを左側通行で始める地域（列車が左を走る国） */
@@ -52,13 +52,13 @@ function make() {
   if (!full && (a === b || a.name === b.name)) return no('ちがう駅を選んでください。');
   try {
     const W = full ? cur.whole ||= whole(cur.net, cur.st, cur.l.status !== 'active') : null, c = !full && route(cur.net, a.ll, b.ll); if (!full && !c) return no('この2つの駅は、線がつながっていません。別の駅を選んでください。');
-    const v = i => +$(i).value, it = { runs: full ? W.runs : [{ c, stops: along(c, cur.st) }], full, opt: { up: v('up'), down: v('down'), minB: v('minB'), minT: v('minT'), platform: v('platform'), blank: v('blank'), pass: $('pass').value, link: { ...link }, share, line: cur.st, speed: $('speed').checked, hsr: cur.l.hsr }, name: cur.l.name, region: cur.l.region }, R = build(it, now?.net), S = R.share, V = R.parts, all = k => V.flatMap(p => p[k]);
+    const v = i => +$(i).value, it = { runs: full ? W.runs : [{ c, stops: along(c, cur.st) }], full, opt: { up: v('up'), down: v('down'), minB: v('minB'), minT: v('minT'), platform: v('platform'), blank: v('blank'), tracks: v('tracks'), quad: $('quad').value, pass: $('pass').value, link: { ...link }, share, line: cur.st, speed: $('speed').checked, hsr: cur.l.hsr }, name: cur.l.name, region: cur.l.region }, R = build(it, now?.net), S = R.share, V = R.parts, all = k => V.flatMap(p => p[k]);
     const pick = S ? `<label>${esc(S.from)}〜${esc(S.to)}の、もう線路がある区間<select data-share><option value="beside">横に別の線路を並べる</option><option value="use"${S.mode === 'use' ? ' selected' : ''}>今ある線路を使う</option></select></label>` : '';
     if (R.error) { $('out').innerHTML = pick + `<p class="warn">${esc(R.error)}</p>`; return }
     made = it; draw(V); const hit = { track: V.reduce((n, p) => n + clash(p, now?.info).track, 0) };
-    const e = all('edges'), km = f => e.filter(f).reduce((s, x) => s + x.to - x.from, 0) / 1000, tot = V.reduce((n, p) => n + p.length, 0) / 1000, lim = e.filter(x => x.limit), dbl = km(x => x.tracks > 1);
-    const info = [`${tot.toFixed(1)}km`, `${all('nodes').length - joined(V)}駅`, dbl > tot * .99 ? '複線' : dbl ? `複線${dbl.toFixed(1)}km` : '単線', lim.length ? `最高速度あり ${km(x => x.limit).toFixed(1)}km` : '最高速度の登録なし'];
-    const w = [...R.warn]; if (W?.lost.length) w.push(`線路の向きや登録の都合で、入れられない駅があります（${W.lost.slice(0, 5).join('、')}${W.lost.length > 5 ? 'など' : ''}）`); if (hit.track) w.push(`今ある線路と同じ高さで交わる所（平面交差）が${hit.track}か所あります。列車が待つことがあるので、気になるときは高さを変えてください`);  const pl = Math.max(...it.runs.map(x => x.c.plan || 0)); if (pl) w.push(pl > 1 ? 'まだ造り方が決まっていない線です。高さと線路の数は推定です（「高さや駅の設定」の「計画線」で変えられます）' : '高さと線路の数は、計画で示されている形をもとにした概略です'); if (it.runs.every(x => x.c.known < .5)) w.push('トンネルや橋の登録がほとんどない線です。「高さや駅の設定」の「計画線」で、全体をトンネルや高架にできます');
+    const e = all('edges'), km = f => e.filter(f).reduce((s, x) => s + x.to - x.from, 0) / 1000, tot = V.reduce((n, p) => n + p.length, 0) / 1000, lim = e.filter(x => x.limit), one = km(x => x.tracks < 2), four = km(x => x.tracks > 2), dbl = Math.max(0, tot - one - four), kinds = [['単線', one], ['複線', dbl], ['複々線', four]].filter(x => x[1] > .05);
+    const info = [`${tot.toFixed(1)}km`, `${all('nodes').length - joined(V)}駅`, kinds.length < 2 ? kinds[0]?.[0] || '複線' : kinds.map(x => `${x[0]}${x[1].toFixed(1)}km`).join('・'), lim.length ? `最高速度あり ${km(x => x.limit).toFixed(1)}km` : '最高速度の登録なし'];
+    const w = [...R.warn]; if (W?.lost.length) w.push(`線路の向きや登録の都合で、入れられない駅があります（${W.lost.slice(0, 5).join('、')}${W.lost.length > 5 ? 'など' : ''}）`); if (hit.track) w.push(`今ある線路と同じ高さで交わる所（平面交差）が${hit.track}か所あります。列車が待つことがあるので、気になるときは高さを変えてください`);  const pl = Math.max(...it.runs.map(x => x.c.plan || 0)); if (pl) w.push(pl > 1 ? 'まだ造り方が決まっていない線です。高さと線路の数は推定です（「線路の数・高さ・駅の設定」の「計画線」で変えられます）' : '高さと線路の数は、計画で示されている形をもとにした概略です'); if (it.runs.every(x => x.c.known < .5)) w.push('トンネルや橋の登録がほとんどない線です。「線路の数・高さ・駅の設定」の「計画線」で、全体をトンネルや高架にできます');
     $('out').innerHTML = `<p class="sum">${info.join('・')}</p>${pick}${V.map(P => (live ? "" : shape(P)) + profile(P)).join("")}<div class="key"><span><i style="background:var(--up)"></i>高架</span><span><i style="background:var(--dn)"></i>トンネル</span><span><i style="background:currentColor"></i>地上</span></div>${R.ends.map(q => `<label>「${esc(q.name)}」のつなぎ方<select data-end="${esc(q.name)}"><option value="no">つなげない（別の駅を横に置く）</option>${q.list.map(x => `<option value="${esc(x.key)}"${x.key === q.on ? ' selected' : ''}>${x.branch ? `つなげる：${x.next ? esc(x.next) + 'から来る線路の' : ''}枝分かれ${x.name === q.name ? '' : `（${esc(x.name)}）`}` : `今ある「${esc(x.name)}」につなげる（${x.next ? esc(x.next) + '方面の' : ''}${x.hsr ? '高速鉄道' : '線路'}）`}</option>`).join('')}</select></label>`).join('')}${w.map(x => `<p class="warn">${esc(x)}。</p>`).join('')}<button class="go" type="button" id="add">この区間を足す</button>`;
   } catch (e) { if (!/[ぁ-ん]/.test(e.message)) console.error(e); no(/[ぁ-ん]/.test(e.message) ? e.message : 'この区間は変換できませんでした。別の区間を選んでください。') }
 }
@@ -103,7 +103,7 @@ $('map').src = MAP + '?pick';
 let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(find, 150) };
 $('q').onkeydown = e => { if (e.key === 'Enter') $('hits').querySelector('button')?.click() };
 $('hits').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id) };
-for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'pass', 'blank', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
+for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'pass', 'blank', 'tracks', 'quad', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
 $('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); $('hint').textContent = full ? tap('全線を選びました。駅をタッチすると、区間を選び直せます。') : $('hint').textContent; if (!full) hint() };
 /* 保存する名前。自分で変えるまでは、路線の名前から付ける */
 let fname = ''; const clean = t => t.replace(/\.save$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim(), auto = () => clean((base ? base.file.replace(/\.[^.]*$/, '') + '_追加' : [...new Set(items.map(i => i.name))].slice(0, 2).join('_')).replace(/[^\p{L}\p{N} ._-]/gu, '_'));
