@@ -1,5 +1,5 @@
 /* 画面。データは鉄道路線図マップが公開しているものを、そのつど読む（ここには写しを置かない） */
-import { lonlat, network, route, along, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?6';
+import { lonlat, network, route, along, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?7';
 const BASE = location.hostname === 'localhost' ? '/railway-map/data/' : 'https://moyukkuma.github.io/railway-map/data/';
 const MAP = (location.hostname === 'localhost' ? '' : 'https://moyukkuma.github.io') + '/railway-map/';
 /* 新しいゲームを左側通行で始める地域（列車が左を走る国） */

@@ -144,9 +144,16 @@ function beside(c, base, S) {
 
 /* ---- 高さ：トンネルは下、橋・高架は上。駅は平らに、坂はゲームの長さで。いちばん無理のない組み合わせを選ぶ ---- */
 const RAMP = 200, STEP = 10, RN = RAMP / STEP, REST = 3;
+/* 高架にする区間。橋・高架（b）と、橋の登録はないが重なりの順が1以上の所（e）をつなげ、
+   そのあいだに残った短い盛土や登録の切れ目もうめる */
+function raised(k) {
+  const g = groups(k.filter(q => q[2] === 'b' || q[2] === 'e' && q[3] > 0), 25), e = groups(k.filter(q => q[2] !== 't'), 25), o = [];
+  for (const [a, b] of g) { const l = o[o.length - 1]; if (l && a > l[1] && !k.some(q => q[2] === 't' && q[0] < a && q[1] > l[1]) && (a - l[1] < 300 && b - a >= 100 && l[1] - l[0] >= 100 || a - l[1] < 1500 && e.some(q => q[0] <= l[1] + 25 && q[1] >= a - 25))) l[1] = b; else if (l && a <= l[1]) l[1] = Math.max(l[1], b); else o.push([a, b]) }
+  return o;
+}
 export function levels(c, flats, o, ends = []) {
   const N = Math.ceil(c.s[c.s.length - 1] / STEP), want = new Int8Array(N + 1), soft = new Float64Array(N + 1), fix = new Uint8Array(N + 1);
-  for (const [t, l, min] of [['b', o.up, o.minB], ['t', -o.down, o.minT]]) if (l) for (const [a, b] of groups(c.k.filter(k => k[2] === t), 25)) if (b - a >= min) for (let i = Math.floor(a / STEP); i <= Math.min(N, Math.ceil(b / STEP)); i++) want[i] = l;
+  for (const [t, l, min] of [['b', o.up, o.minB], ['t', -o.down, o.minT]]) if (l) for (const [a, b] of t === 'b' ? raised(c.k) : groups(c.k.filter(k => k[2] === t), 25)) if (b - a >= min) for (let i = Math.floor(a / STEP); i <= Math.min(N, Math.ceil(b / STEP)); i++) want[i] = l;
   for (const [a, b] of flats) for (let i = Math.max(0, Math.floor(a / STEP)); i <= Math.min(N, Math.ceil(b / STEP)); i++) fix[i] = 1;
   const lo = Math.min(-o.down, ...ends.filter(e => e != null)), hi = Math.max(o.up, ...ends.filter(e => e != null)), W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : o.hsr ? .3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
   const sag = i => { const a = at(c, i * STEP), b = at(c, (i + RN) * STEP), m = at(c, (i + RN / 2) * STEP), L = D(a, b) || 1; return Math.abs((b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0])) / L / scale(m[1]) };
