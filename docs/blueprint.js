@@ -70,6 +70,43 @@ export function along(c, stations) {
   return [...m.values()].sort((a, b) => a.s - b.s);
 }
 
+/* ---- 全線：1つの路線の全部の駅を通る区間の並びを作る ----
+   となりどうしの駅の組を線のつながりから求め、分かれる駅ではまっすぐな向きどうしを1本にして、長い順に並べる */
+export function whole(net, stations, dead = false) {
+  const P = net.P.filter(c => dead || c.q.s !== 'abolished'), sub = { ...net, P, cuts: net.cuts.filter((_, i) => dead || net.P[i].q.s !== 'abolished') }, cuts = sub.cuts.map(c => new Set(c)), S = [], lost = [];
+  for (const st of stations) {
+    if (!dead && st.status === 'abolished') continue; let q = merc(st.ll); if (S.some(x => x.name === st.name && D(x.q, q) / scale(q[1]) < 400)) continue;
+    const h = P.map((c, i) => [...near(c, q), i]).filter(x => x[0] <= 900).sort((a, b) => a[0] - b[0]); if (!h.length) { lost.push(st.name); continue }
+    const on = h.filter(x => x[0] <= h[0][0] + 60), far = h[0][0] > OFF * .8; if (far) q = at(P[h[0][2]], h[0][1]); for (const x of on) cuts[x[2]].add(x[1]); S.push({ ...st, ll: far ? lonlat(q) : st.ll, q, on });
+  }
+  /* 線の交わる所と駅を点にする */
+  const V = [], cell = new Map(), key = (x, y) => x + ',' + y, id = p => { const R = JOIN * scale(p[1]), G = 200, x = Math.floor(p[0] / G), y = Math.floor(p[1] / G); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const v of cell.get(key(x + i, y + j)) || []) if (V[v].st == null && D(V[v].p, p) <= R) return v; V.push({ p, e: [] }); const k = key(x, y); cell.set(k, [...(cell.get(k) || []), V.length - 1]); return V.length - 1 };
+  const pin = new Map(); S.forEach((s, i) => { V.push({ p: s.q, e: [], st: i }); s.v = V.length - 1; for (const x of s.on) pin.set(x[2] + ':' + x[1], s.v) });
+  P.forEach((c, i) => { const t = [...cuts[i]].sort((a, b) => a - b), v = t.map(x => pin.get(i + ':' + x) ?? id(at(c, x))); for (let k = 1; k < t.length; k++) if (v[k] !== v[k - 1]) { V[v[k]].e.push([v[k - 1], t[k] - t[k - 1]]); V[v[k - 1]].e.push([v[k], t[k] - t[k - 1]]) } });
+  for (const s of S) V.forEach((v, b) => { if (b !== s.v && v.st == null && D(at(P[s.on[0][2]], s.on[0][1]), v.p) / scale(v.p[1]) <= JOIN) { V[s.v].e.push([b, 5]); v.e.push([s.v, 5]) } });
+  /* となりの駅（ほかの駅を通らずに行ける駅） */
+  let E = []; const N = S.map(() => []);
+  S.forEach((s, i) => { const d = new Map([[s.v, 0]]), done = new Set(), q = [s.v]; while (q.length) { let k = 0; for (let j = 1; j < q.length; j++) if (d.get(q[j]) < d.get(q[k])) k = j; const u = q.splice(k, 1)[0]; if (done.has(u)) continue; done.add(u); if (u !== s.v && V[u].st != null) { if (V[u].st > i) E.push([i, V[u].st, d.get(u)]); continue } for (const [w, l] of V[u].e) if (d.get(u) + l < (d.get(w) ?? Infinity)) { d.set(w, d.get(u) + l); q.push(w) } } });
+  /* 折り返さないと行けない組は、つながっていないとみなす */
+  const back = c => { const L = c.s[c.s.length - 1]; for (let s = 60; s < L - 60; s += 30) { const a = at(c, s - 60), b = at(c, s), d = at(c, s + 60); if ((b[0] - a[0]) * (d[0] - b[0]) + (b[1] - a[1]) * (d[1] - b[1]) < -.2 * D(a, b) * D(b, d)) return true } return false };
+  E = E.filter(e => (e.c = route(sub, S[e[0]].ll, S[e[1]].ll)) && !back(e.c));
+  /* 途中の駅を飛ばす線（貨物線や上下で分かれた線）は、駅を通る道があれば使わない */
+  E.sort((a, b) => a[2] - b[2]); for (const e of E) { const lim = e[2] * 1.35 + 150, d = new Map([[e[0], 0]]), q = [e[0]]; let hit = false; while (q.length && !hit) { let k = 0; for (let j = 1; j < q.length; j++) if (d.get(q[j]) < d.get(q[k])) k = j; const u = q.splice(k, 1)[0]; for (const f of N[u]) { const w = f[0] === u ? f[1] : f[0], x = d.get(u) + f[2]; if (x > lim || x >= (d.get(w) ?? Infinity)) continue; if (w === e[1]) { hit = true; break } d.set(w, x); q.push(w) } } if (!hit) { N[e[0]].push(e); N[e[1]].push(e) } else e.cut = 1 }
+  E = E.filter(e => !e.cut);
+  /* 駅ごとに、まっすぐつながる2本を組にする */
+  const dir = (e, i) => { const L = e.c.s[e.c.s.length - 1], m = Math.min(400, L / 2), a = at(e.c, e[0] === i ? 0 : L), b = at(e.c, e[0] === i ? m : L - m), l = D(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }, mate = S.map(() => new Map());
+  S.forEach((_, i) => { const M = E.filter(e => e[0] === i || e[1] === i).map(e => [e, dir(e, i)]), Q = []; for (let a = 0; a < M.length; a++) for (let b = 0; b < a; b++) Q.push([M[a][1][0] * M[b][1][0] + M[a][1][1] * M[b][1][1], M[a][0], M[b][0]]); for (const [d, a, b] of Q.sort((x, y) => x[0] - y[0])) if (d < -.3 && !mate[i].has(a) && !mate[i].has(b)) { mate[i].set(a, b); mate[i].set(b, a) } });
+  const T = [], used = new Set(), walk = (e, i) => { const o = [i]; while (e && !used.has(e)) { used.add(e); i = e[0] === i ? e[1] : e[0]; o.push(i); o.len = (o.len || 0) + e[2]; e = mate[i].get(e) } return o };
+  S.forEach((_, i) => { for (const e of E) if ((e[0] === i || e[1] === i) && !used.has(e) && !mate[i].has(e)) T.push(walk(e, i)) }); for (const e of E) if (!used.has(e)) T.push(walk(e, e[0]));
+  T.sort((a, b) => b.len - a.len);
+  /* 最短の道が駅の並びとずれる所（環状線など）は、区切って通す */
+  const runs = [], seen = new Set(); for (const t of T) for (let i = 0; i < t.length - 1;) {
+    let j = i + 1, c, st; while (j < t.length - 1 && !seen.has(S[t[j]].name)) j++; for (; j > i; j -= 1 + (j - i >> 4)) { if (t[i] === t[j]) continue; c = j === i + 1 ? E.find(e => e[0] === t[i] && e[1] === t[j])?.c || route(sub, S[t[i]].ll, S[t[j]].ll) : route(sub, S[t[i]].ll, S[t[j]].ll); if (!c) continue; const w = t.slice(i, j + 1).map(k => S[k]); st = along(c, w); if (st.length === w.length && st.every((x, k) => x.name === w[k].name) && Math.abs(c.s[c.s.length - 1] - w.slice(1).reduce((l, _, k) => l + E.find(e => e[0] === t[i + k] && e[1] === t[i + k + 1] || e[1] === t[i + k] && e[0] === t[i + k + 1])[2], 0)) < 1500 + (j - i) * 60) break }
+    if (j <= i) { i++; continue } const a = S[t[i]].name, b = S[t[j]].name; runs.push({ c, stops: st, branch: [a, b].filter(x => seen.has(x)) }); for (const x of st) seen.add(x.name); i = j;
+  }
+  const got = new Set(runs.flatMap(r => r.stops.map(s => s.name))); return { runs, lost: [...lost, ...S.filter(s => !got.has(s.name)).map(s => s.name)] };
+}
+
 /* ---- 今あるセーブの駅から続ける ---- */
 /* 近くにある、同じ名前の駅 */
 function same(base, st, c) {
@@ -231,7 +268,7 @@ export function plans(c, stops, opt = {}, base = null) {
   const edge = stops.map((_, i) => i).filter(i => i && i < n - 1 && run[i - 1] !== run[i]), auto = edge.every(i => (base.at.get(old[i]) || []).length === 1) ? 'use' : 'beside', share = { mode: o.share || auto, count: k, from: stops[run.indexOf(true)].name, to: stops[run.lastIndexOf(true) + 1].name };
   if (share.mode === 'beside') try { return { parts: [plan(c, stops, opt, base)], share } } catch (e) { return { parts: [], share, error: e.message } }
   if (k === n - 1) return { parts: [], share, error: 'この区間は、もう全部入っています。' };
-  const parts = []; for (let i = 0; i < n - 1;) { if (run[i]) { i++; continue } let j = i; while (j < n - 1 && !run[j]) j++; const S = stops.slice(i, j + 1); try { parts.push(plan(c, S, { ...opt, branch: [i ? S[0].name : '', j < n - 1 ? S[S.length - 1].name : ''].filter(Boolean) }, base)) } catch (e) { return { parts: [], share, error: e.message } } i = j }
+  const parts = []; for (let i = 0; i < n - 1;) { if (run[i]) { i++; continue } let j = i; while (j < n - 1 && !run[j]) j++; const S = stops.slice(i, j + 1); try { parts.push(plan(c, S, { ...opt, own: 0, branch: [i ? S[0].name : '', j < n - 1 ? S[S.length - 1].name : '', ...(opt.branch || [])].filter(Boolean) }, base)) } catch (e) { return { parts: [], share, error: e.message } } i = j }
   return { parts, share };
 }
 export function plan(c, stops, opt = {}, base = null) {
@@ -242,7 +279,7 @@ export function plan(c, stops, opt = {}, base = null) {
       const was = s.old, z = i === S.length - 1; s.old = null;
       if (!i || z) {
         const p = at(c, s.s), q = at(c, s.s + (i ? -300 : 300)), list = openEnds(base, s, c, [q[0] - p[0], q[1] - p[1]], o), want = o.link?.[s.name];
-        s.old = want === 'no' ? null : list.find(x => x.key === want) || list.find(x => x.name === s.name && x.d < 300 && (o.branch?.includes(s.name) || !x.branch && (x.mine || through(s.name, x.next, S[i ? i - 1 : 1].name)))) || null;
+        s.old = want === 'no' ? null : list.find(x => x.key === want) || list.find(x => x.name === s.name && x.d < 300 && (o.branch?.includes(s.name) && x.node >= (o.own || 0) || !x.branch && (x.mine || through(s.name, x.next, S[i ? i - 1 : 1].name)))) || null;
         if (list.length) ends.push({ name: s.name, list, on: s.old?.key || 'no' }); if (s.old) return;
       }
       if (was) { s.near = was; if (!ends.some(e => e.name === s.name)) moved.push(s.name) }
@@ -267,7 +304,7 @@ export function plan(c, stops, opt = {}, base = null) {
   for (let i = 1; i < S.length; i++) {
     const a = S[i - 1].b, b = S[i].a, q = between(c, a, b), qs = measure(q), base = a, held = [], lock = new Set();
     for (const [j, st] of [[0, S[i - 1]], [q.length - 1, S[i]]]) if (st.old) { const h = (st.len + CLR) * scale(st.p[1]); q[j] = [st.p[0] + st.old.out[0] * h, st.p[1] + st.old.out[1] * h] } else if (st.mv[0] || st.mv[1]) q[j] = [q[j][0] + st.mv[0], q[j][1] + st.mv[1]];
-    const put = s => { const t = s - base; let j = qs.findIndex(x => x >= t - 1); if (j < 0) j = qs.length - 1; if (Math.abs(qs[j] - t) > 1) { q.splice(j, 0, at(c, s)); qs.splice(j, 0, t); for (let h = 0; h < held.length; h++) if (held[h] >= j) held[h]++ } return j };
+    const put = s => { const t = s - base; if (t < 25) return 0; if (qs[qs.length - 1] - t < 25) return q.length - 1; let j = qs.findIndex(x => x >= t - 1); if (j < 0) j = qs.length - 1; if (Math.abs(qs[j] - t) > 1) { q.splice(j, 0, at(c, s)); qs.splice(j, 0, t); for (let h = 0; h < held.length; h++) if (held[h] >= j) held[h]++ } return j };
     const rs = H.ramps.filter(r => r[0] >= a - 1 && r[1] <= b + 1);
     for (const r of rs) { held.push(put(r[0] - 4)); held.push(put(r[1] + 4)) }
     for (let h = 0; h < held.length; h += 2) lock.add(held[h] + ',' + held[h + 1]);
