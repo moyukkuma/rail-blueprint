@@ -272,7 +272,10 @@ export function plans(c, stops, opt = {}, base = null) {
   return { parts, share };
 }
 export function plan(c, stops, opt = {}, base = null) {
-  const o = { ...DEFAULTS, ...opt }, warn = [], ends = [], moved = []; let S = stops.map(s => ({ ...s, old: same(base, s, c) }));
+  const o = { ...DEFAULTS, ...opt }, warn = [], ends = [], moved = [];
+  /* つくりの登録がほとんどない線（計画線など）は、選んだ高さを全体に使う */
+  if (o.blank && c.known < .5) c = { ...c, n: [[0, c.s[c.s.length - 1], 2]], k: [[0, c.s[c.s.length - 1], o.blank > 0 ? 'b' : 't', o.blank]] };
+  let S = stops.map(s => ({ ...s, old: same(base, s, c) }));
   if (base) {
     /* 線路の端にある同じ駅からは、そのまま続ける */
     S.forEach((s, i) => {
@@ -313,7 +316,7 @@ export function plan(c, stops, opt = {}, base = null) {
     const C = corners(all, [1, all.length - 2, ...held.map(h => h + 1)], { ...o, lock: sh }), sa = S[i - 1].s, sb = S[i].s;
     const pis = C.slice(1, -1).map(x => { const s = base + (qs[x.i - 1] ?? 0); return { p: x.p, r: x.r, level: lv(H, rs, s) } });
     const f = curve(all, C.map(x => x.i), radii(all, C.map(x => x.i), o.hsr ? CAPH : CAP, scale(all[0][1])));
-    edges.push({ line: f, off: Math.max(...q.map(x => { let d = Infinity; for (let j = 1; j < f.length; j++) d = Math.min(d, D(x, foot(x, f[j - 1], f[j]))); return d })) / scale(all[0][1]), a: i - 1, b: i, pis, from: sa, to: sb, tracks: o.double && mode(c.n, sa, sb, .3) >= 2 ? 2 : 1, limit: o.speed ? mode(c.v, sa, sb, .4) : 0, hsr: !!o.hsr });
+    edges.push({ line: f, off: Math.max(...q.map(x => { let d = Infinity; for (let j = 1; j < f.length; j++) d = Math.min(d, D(x, foot(x, f[j - 1], f[j]))); return d })) / scale(all[0][1]), a: i - 1, b: i, pis, from: sa, to: sb, tracks: o.double && (mode(c.n, sa, sb, .3) || (o.hsr ? 2 : 1)) >= 2 ? 2 : 1, limit: o.speed ? (v => v >= (o.hsr ? 320 : 999) ? 0 : v)(mode(c.v, sa, sb, .4)) : 0, hsr: !!o.hsr });
   }
   /* 単線の駅：ホームを2つにすると、ゲームがすれ違い用の線路を足す */
   const known = S.some(s => s.x); nodes.forEach((n, i) => { const near = edges.filter(e => e.a === i || e.b === i); n.faces = near.some(e => e.tracks > 1) || o.pass === 'all' || o.pass === 'auto' && (!known || S[i].x || !i || i === S.length - 1) ? 2 : 1 });
