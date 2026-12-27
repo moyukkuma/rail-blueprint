@@ -189,21 +189,34 @@ function raised(k) {
   for (const [a, b] of g) { const l = o[o.length - 1]; if (l && a > l[1] && !k.some(q => q[2] === 't' && q[0] < a && q[1] > l[1]) && (a - l[1] < 300 && b - a >= 100 && l[1] - l[0] >= 100 || a - l[1] < 1500 && e.some(q => q[0] <= l[1] + 25 && q[1] >= a - 25))) l[1] = b; else if (l && a <= l[1]) l[1] = Math.max(l[1], b); else o.push([a, b]) }
   return o;
 }
-export function levels(c, flats, o, ends = []) {
+/* 今ある線路と交わる所。[新しい線の上の位置m, 今ある線路の高さ, 交わりの浅さで広げた幅m] */
+function crosses(c, base) {
+  const G = 400, grid = new Map(), out = [], k = scale(c.p[0][1]), side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  for (const e of base.edges) for (let i = 1; i < e.p.length; i++) { const a = e.p[i - 1], b = e.p[i], S = [a, b], n = Math.max(1, Math.ceil(D(a, b) / (G / 2))), was = new Set(); for (let j = 0; j <= n; j++) { const q = lerp(a, b, j / n), K = Math.floor(q[0] / G) + ',' + Math.floor(q[1] / G); if (was.has(K)) continue; was.add(K); if (!grid.has(K)) grid.set(K, []); grid.get(K).push(S) } }
+  for (let i = 1; i < c.p.length; i++) {
+    const a = c.p[i - 1], b = c.p[i], L = D(a, b), hit = new Set(), n = Math.max(1, Math.ceil(L / (G / 2))); if (!L) continue;
+    for (let j = 0; j <= n; j++) { const q = lerp(a, b, j / n); for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (const S of grid.get((Math.floor(q[0] / G) + x) + ',' + (Math.floor(q[1] / G) + y)) || []) hit.add(S) }
+    for (const [p, q] of hit) { const u = side(p, q, a), v = side(p, q, b), w = side(a, b, p), z = side(a, b, q); if (u * v >= 0 || w * z >= 0) continue; const t = u / (u - v), f = w / (w - z), sin = Math.abs((b[0] - a[0]) * (q[1] - p[1]) - (b[1] - a[1]) * (q[0] - p[0])) / L / (D(p, q) || 1); out.push([c.s[i - 1] + L * t / k, (p[2] || 0) + ((q[2] || 0) - (p[2] || 0)) * f, Math.min(200, 40 / Math.max(.1, sin))]) }
+  }
+  return out;
+}
+export function levels(c, flats, o, ends = [], X = []) {
   const N = Math.ceil(c.s[c.s.length - 1] / STEP), want = new Int8Array(N + 1), soft = new Float64Array(N + 1), fix = new Uint8Array(N + 1);
   for (const [t, l, min] of [['b', o.up, o.minB], ['t', -o.down, o.minT]]) if (l) for (const [a, b] of t === 'b' ? raised(c.k) : groups(c.k.filter(k => k[2] === t), 25)) if (b - a >= min) for (let i = Math.floor(a / STEP); i <= Math.min(N, Math.ceil(b / STEP)); i++) want[i] = l;
   for (const [a, b] of flats) for (let i = Math.max(0, Math.floor(a / STEP)); i <= Math.min(N, Math.ceil(b / STEP)); i++) fix[i] = 1;
-  const lo = Math.min(-o.down, ...ends.filter(e => e != null)), hi = Math.max(o.up, ...ends.filter(e => e != null)), W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : o.hsr ? .3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
+  const lo = Math.min(-o.down, ...ends.filter(e => e != null)) - (X.length ? 2 : 0), hi = Math.max(o.up, ...ends.filter(e => e != null)) + (X.length ? 2 : 0), W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : o.hsr ? .3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
   const sag = i => { const a = at(c, i * STEP), b = at(c, (i + RN) * STEP), m = at(c, (i + RN / 2) * STEP), L = D(a, b) || 1; return Math.abs((b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0])) / L / scale(m[1]) };
   const cum = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2); for (let i = 0; i <= N; i++) s[i + 1] = s[i] + cost(i, l + lo); return s }), fc = new Uint32Array(N + 2); for (let i = 0; i <= N; i++) fc[i + 1] = fc[i] + fix[i];
+  /* 今ある線路と交わる所では、1段以上はなれた高さにする */
+  const no = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2), v = new Uint8Array(N + 1); for (const [x, h, w] of X) if (Math.abs(l + lo - h) < .99) for (let i = Math.max(0, Math.floor((x - w) / STEP)); i <= Math.min(N, Math.ceil((x + w) / STEP)); i++) v[i] = 1; for (let i = 0; i <= N; i++) s[i + 1] = s[i] + v[i] * 400; return s });
   const best = Array.from({ length: N + 1 }, () => new Float64Array(W).fill(Infinity)), prev = Array.from({ length: N + 1 }, () => new Int8Array(W)); best[0].fill(0);
   for (let l = 0; l < W; l++) best[0][l] = ends[0] != null && ends[0] !== l + lo ? Infinity : cost(0, l + lo);
   const jump = RN + REST;                                   // 坂のあとに短い平らな所を置く
   for (let i = 1; i <= N; i++) for (let l = 0; l < W; l++) {
-    best[i][l] = best[i - 1][l] + cost(i, l + lo); prev[i][l] = 0;
+    best[i][l] = best[i - 1][l] + cost(i, l + lo) + no[l][i + 1] - no[l][i]; prev[i][l] = 0;
     if (i >= jump) for (const d of [-1, 1]) {
       const f = l - d, j = i - jump; if (f < 0 || f >= W || best[j][f] === Infinity || fc[j + RN + 1] - fc[j]) continue;
-      const h = j + RN / 2, r = best[j][f] + cum[f][h] - cum[f][j + 1] + cum[l][i + 1] - cum[l][h] + 5 + sag(j) * .8;
+      const h = j + RN / 2, r = best[j][f] + cum[f][h] - cum[f][j + 1] + cum[l][i + 1] - cum[l][h] + 5 + sag(j) * .8 + no[f][j + jump - REST + 1] - no[f][j + 1] + no[l][i + 1] - no[l][j + 1];
       if (r < best[i][l]) { best[i][l] = r; prev[i][l] = d }
     }
   }
@@ -304,7 +317,7 @@ export function plan(c, stops, opt = {}, base = null) {
   /* 駅の両側に、ホームとまっすぐ並ぶ点を置く */
   S.forEach((s, i) => { const h = s.end ? s.len + CLR : s.len / 2 + CLR; s.a = i ? s.s - h : null; s.b = i < S.length - 1 ? s.s + h : null; if (s.old) s.p = s.old.p; else if (s.end) s.p = at(c, s.s); else { const p = at(c, s.a), q = at(c, s.b); s.p = lerp(p, q, (s.s - s.a) / (s.b - s.a)) }
     s.mv = [0, 0]; if (s.near) { const p = at(c, s.a ?? s.s), q = at(c, s.b ?? s.s), l = D(p, q) || 1, n = [-(q[1] - p[1]) / l, (q[0] - p[0]) / l], k = scale(s.p[1]), g = SIDE - Math.abs((s.p[0] - s.near.p[0]) * n[0] + (s.p[1] - s.near.p[1]) * n[1]) / k; if (g > 0) { const d = ((s.p[0] - s.near.p[0]) * n[0] + (s.p[1] - s.near.p[1]) * n[1] < 0 ? -1 : 1) * g * k; s.mv = [n[0] * d, n[1] * d]; s.p = [s.p[0] + s.mv[0], s.p[1] + s.mv[1]] } } });
-  const H = levels(c, S.map(s => [s.a ?? s.s, s.b ?? s.s]), o, [S[0].old?.level, S[S.length - 1].old?.level]), nodes = S.map(s => ({ name: s.name, p: s.p, level: H.at(s.s), len: s.len, s: s.s, old: s.old })), edges = [];
+  const H = levels(c, S.map(s => [s.a ?? s.s, s.b ?? s.s]), o, [S[0].old?.level, S[S.length - 1].old?.level], base ? crosses(c, base) : []), nodes = S.map(s => ({ name: s.name, p: s.p, level: H.at(s.s), len: s.len, s: s.s, old: s.old })), edges = [];
   for (let i = 1; i < S.length; i++) {
     const a = S[i - 1].b, b = S[i].a, q = between(c, a, b), qs = measure(q), base = a, held = [], lock = new Set();
     for (const [j, st] of [[0, S[i - 1]], [q.length - 1, S[i]]]) if (st.old) { const h = (st.len + CLR) * scale(st.p[1]); q[j] = [st.p[0] + st.old.out[0] * h, st.p[1] + st.old.out[1] * h] } else if (st.mv[0] || st.mv[1]) q[j] = [q[j][0] + st.mv[0], q[j][1] + st.mv[1]];
@@ -409,12 +422,10 @@ export function encode(plans, base = null, { leftHand = true } = {}) {
   const all = new Uint8Array(out.reduce((a, x) => a + x.length, 0)); let i = 0; for (const x of out) { all.set(x, i); i += x.length } all.warn = warn; return all;
 }
 /* 計画の線が、今ある駅や線路と重なる所 */
+/* 今ある線路と、同じくらいの高さで交わる所（平面交差）の数 */
 export function clash(plan, base) {
-  if (!base) return { stations: [], track: 0 };
-  const near = base.st.map(s => ({ name: s.name, p: base.nodes[s.node] })), stations = plan.nodes.filter(n => near.some(s => D(s.p, n.p) / scale(n.p[1]) < 200)).map(n => n.name);
-  const G = 400, grid = new Map(); for (const e of base.edges) for (let i = 1; i < e.p.length; i++) { const a = e.p[i - 1], b = e.p[i], S = [a, b], n = Math.max(1, Math.ceil(D(a, b) / (G / 2))); for (let j = 0; j <= n; j++) { const q = lerp(a, b, j / n), k = Math.floor(q[0] / G) + ',' + Math.floor(q[1] / G); let g = grid.get(k); if (!g) grid.set(k, g = new Set()); g.add(S) } }
-  let track = 0; for (const e of plan.edges) for (let i = 1; i < e.line.length; i++) { const a = e.line[i - 1], b = e.line[i], hit = new Set(); for (const q of [a, b]) for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (const s of grid.get((Math.floor(q[0] / G) + x) + ',' + (Math.floor(q[1] / G) + y)) || []) hit.add(s); for (const [c, d] of hit) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) { track++; break } } }
-  return { stations, track };
+  let track = 0; if (base) for (const e of plan.edges) { const p = e.line, s = measure(p), L = s[s.length - 1] || 1; for (const [x, h] of crosses({ p, s }, base)) if (Math.abs(plan.levels.at(e.from + (e.to - e.from) * x / L) - h) < .99) track++ }
+  return { track };
 }
 /* ファイル全体を読む */
 export async function open(file) {
