@@ -76,7 +76,9 @@ function profile(P) {
 }
 /* ---- 地図（鉄道路線図マップを「選ぶモード」で表示し、タッチした路線と駅を受け取る） ---- */
 const say = m => { if (m.type === 'line') last = m; if (live) $('map').contentWindow.postMessage({ rail: 1, ...m }, new URL(MAP, location.href).origin) };
-const hint = () => $('hint').textContent = !$('name').textContent ? '地図で路線をタッチするか、名前でさがしてください。' : ['はじめの駅を、地図でタッチしてください（下の一覧でも選べます）。', '終わりの駅をタッチしてください。', '駅をタッチすると、はじめから選び直せます。'][step];
+/* マウスで使うときは「タッチ」を「クリック」と書く */
+const tap = t => matchMedia('(hover:hover) and (pointer:fine)').matches ? t.replace(/タッチ/g, 'クリック') : t;
+const hint = () => $('hint').textContent = tap(!$('name').textContent ? '地図で路線をタッチするか、名前でさがしてください。' : ['はじめの駅を、地図でタッチしてください（下の一覧でも選べます）。', '終わりの駅をタッチしてください。', '駅をタッチすると、はじめから選び直せます。'][step]);
 const LV = l => l > 0 ? '#2b7fd0' : l < 0 ? '#a2497e' : '#14211f';
 function draw(V) {
   if (!live) return; const F = [], line = (c, p) => F.push({ type: 'Feature', properties: { c }, geometry: { type: 'LineString', coordinates: p.map(q => lonlat(q).map(v => +v.toFixed(6))) } });
@@ -102,7 +104,7 @@ let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(find, 150) };
 $('q').onkeydown = e => { if (e.key === 'Enter') $('hits').querySelector('button')?.click() };
 $('hits').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id) };
 for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'pass', 'blank', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
-$('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); $('hint').textContent = full ? '全線を選びました。駅をタッチすると、区間を選び直せます。' : $('hint').textContent; if (!full) hint() };
+$('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); $('hint').textContent = full ? tap('全線を選びました。駅をタッチすると、区間を選び直せます。') : $('hint').textContent; if (!full) hint() };
 /* 足す区間を、上から順にたし直す（1つ消したときも、つながりを決め直す） */
 function apply() {
   let net = base?.net || null, lost = []; const ok = [];
