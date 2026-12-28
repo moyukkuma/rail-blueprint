@@ -1,6 +1,6 @@
 /* 鉄道路線図マップの線と駅を、ゲームで「計画」として開けるファイルに変える。
    画面には触らない。ブラウザでも Node でも動く（tools/make.mjs）。 */
-import { through, pin, MERGE, same as alike } from './through.js?4';
+import { through, pin, MERGE, same as alike } from './through.js?5';
 const R = 6371008.8, rad = Math.PI / 180;
 export const merc = ([lon, lat]) => [R * lon * rad, R * Math.atanh(Math.sin(lat * rad))];
 export const lonlat = ([x, y]) => [x / R / rad, Math.asin(Math.tanh(y / R)) / rad];
