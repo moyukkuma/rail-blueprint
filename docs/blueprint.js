@@ -64,7 +64,21 @@ export function route(net, A, B) {
     known += (hi - lo) * (c.q.m || 0); base += hi - lo;
     for (const q of g) if (!p.length || D(p[p.length - 1], q) > .5) p.push(q);
   }
-  return p.length > 1 ? { p, s: measure(p), k, v, n, x, w: xw, known: known / base, top, plan } : null;
+  return p.length > 1 ? despike({ p, s: measure(p), k, v, n, x, w: xw, known: known / base, top, plan }) : null;
+}
+/* 地図の線が、途中で行き止まりまで行って同じ所を戻っているとき、その往復を取りのぞく */
+function despike(c) {
+  for (let g = 0; g < 20; g++) {
+    const L = c.s[c.s.length - 1], { p, s } = c; let hit = null;
+    for (let m = 25; m < L - 25 && !hit; m += 10) {
+      const k = scale(at(c, m)[1]), gap = d => D(at(c, m - d), at(c, m + d)) / k; if (gap(20) > 16) continue;
+      /* 先たんから両がわへ同じだけ進み、はなれるまでの長さ */
+      let d = 20; while (d < 1500 && m - d - 5 > 0 && m + d + 5 < L && gap(d + 5) < Math.max(16, d * .3)) d += 5; hit = [m - d, m + d];
+    }
+    if (!hit) return c; const [a, b] = hit, f = m => m <= a ? m : m >= b ? m - b + a : a, iv = v => v.map(([x, y, ...z]) => [f(x), f(y), ...z]).filter(v => v[1] > v[0]), pt = v => v.filter(([m]) => m <= a || m >= b).map(([m, ...z]) => [f(m), ...z]), q = [...between(c, 0, a), ...between(c, b, L).slice(1)];
+    c = { ...c, p: q, s: measure(q), k: iv(c.k), v: iv(c.v), n: iv(c.n), x: pt(c.x), w: pt(c.w) };
+  }
+  return c;
 }
 /* 駅に、ホームの並び（geo の y）を付ける */
 export const faces = (st, y) => y ? st.map(s => y[s.name] ? { ...s, y: y[s.name] } : s) : st;
@@ -93,7 +107,7 @@ export function whole(net, stations, dead = false) {
   let E = []; const N = S.map(() => []);
   S.forEach((s, i) => { const d = new Map([[s.v, 0]]), done = new Set(), q = [s.v]; while (q.length) { let k = 0; for (let j = 1; j < q.length; j++) if (d.get(q[j]) < d.get(q[k])) k = j; const u = q.splice(k, 1)[0]; if (done.has(u)) continue; done.add(u); if (u !== s.v && V[u].st != null) { if (V[u].st > i) E.push([i, V[u].st, d.get(u)]); continue } for (const [w, l] of V[u].e) if (d.get(u) + l < (d.get(w) ?? Infinity)) { d.set(w, d.get(u) + l); q.push(w) } } });
   /* 折り返さないと行けない組は、つながっていないとみなす */
-  const back = c => { const L = c.s[c.s.length - 1]; for (let s = 60; s < L - 60; s += 30) { const a = at(c, s - 60), b = at(c, s), d = at(c, s + 60); if ((b[0] - a[0]) * (d[0] - b[0]) + (b[1] - a[1]) * (d[1] - b[1]) < -.2 * D(a, b) * D(b, d)) return true } return false };
+  const back = c => { const L = c.s[c.s.length - 1]; for (let s = 60; s < L - 60; s += 30) { const a = at(c, s - 60), b = at(c, s), d = at(c, s + 60); if ((b[0] - a[0]) * (d[0] - b[0]) + (b[1] - a[1]) * (d[1] - b[1]) < -.2 * D(a, b) * D(b, d)) return true } for (let s = 25; s < L - 25; s += 10) { const a = at(c, s - 25), b = at(c, s), d = at(c, s + 25); if ((b[0] - a[0]) * (d[0] - b[0]) + (b[1] - a[1]) * (d[1] - b[1]) < -.5 * D(a, b) * D(b, d)) return true } return false };
   E = E.filter(e => (e.c = route(sub, S[e[0]].ll, S[e[1]].ll)) && !back(e.c));
   /* 途中の駅を飛ばす線（貨物線や上下で分かれた線）は、駅を通る道があれば使わない */
   E.sort((a, b) => a[2] - b[2]); for (const e of E) { const lim = e[2] * 1.35 + 150, d = new Map([[e[0], 0]]), q = [e[0]]; let hit = false; while (q.length && !hit) { let k = 0; for (let j = 1; j < q.length; j++) if (d.get(q[j]) < d.get(q[k])) k = j; const u = q.splice(k, 1)[0]; for (const f of N[u]) { const w = f[0] === u ? f[1] : f[0], x = d.get(u) + f[2]; if (x > lim || x >= (d.get(w) ?? Infinity)) continue; if (w === e[1]) { hit = true; break } d.set(w, x); q.push(w) } } if (!hit) { N[e[0]].push(e); N[e[1]].push(e) } else e.cut = 1 }
@@ -221,7 +235,7 @@ export function levels(c, flats, o, ends = [], X = []) {
   const cum = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2); for (let i = 0; i <= N; i++) s[i + 1] = s[i] + cost(i, l + lo); return s }), fc = new Uint32Array(N + 2); for (let i = 0; i <= N; i++) fc[i + 1] = fc[i] + fix[i];
   /* 今ある線路と交わる所では、1段以上はなれた高さにする */
   const no = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2), v = new Uint8Array(N + 1); const put = (x, w, z) => { for (let i = Math.max(0, Math.floor((x - w) / STEP)); i <= Math.min(N, Math.ceil((x + w) / STEP)); i++) v[i] = Math.max(v[i], z) };
-    for (const [x, h, w] of X) { let e = null; for (const q of c.x || []) if (Math.abs(q[0] - x) < 80 && (!e || Math.abs(q[0] - x) < Math.abs(e[0] - x))) e = q; const d = l + lo - h; if (Math.abs(d) < .99) put(x, w, 200); else if (e && e[1] * d < 0) put(x, w, 60) }
+    for (const [x, h, w] of X) { let e = null; for (const q of c.x || []) if (Math.abs(q[0] - x) < 80 && (!e || Math.abs(q[0] - x) < Math.abs(e[0] - x))) e = q; const d = l + lo - h, own = (c.k || []).find(q => q[0] <= x + 5 && q[1] >= x - 5)?.[2]; if (h < 0 && own !== 't') e = [x, 1]; else if (h > 0 && own !== 'b' && !e) e = [x, -1]; if (Math.abs(d) < .99) put(x, w, 200); else if (e && e[1] * d < 0) put(x, w, 60) }
     for (const [x, t] of G) if (t > 0 ? l + lo < t : l + lo > t) put(x, 50, 4); for (let i = 0; i <= N; i++) s[i + 1] = s[i] + v[i] * 2; return s });
   const best = Array.from({ length: N + 1 }, () => new Float64Array(W).fill(Infinity)), prev = Array.from({ length: N + 1 }, () => new Int8Array(W)); best[0].fill(0);
   for (let l = 0; l < W; l++) best[0][l] = ends[0] != null && ends[0] !== l + lo ? Infinity : cost(0, l + lo);
@@ -310,7 +324,8 @@ export function plan(c, stops, opt = {}, base = null) {
   const given = c;
   /* つくりの登録がほとんどない線（計画線など）は、選んだ高さを全体に使う */
   if (o.blank && (c.known < .5 || c.plan)) c = { ...c, n: [[0, c.s[c.s.length - 1], 2]], k: [[0, c.s[c.s.length - 1], o.blank > 0 ? 'b' : 't', o.blank]] };
-  let S = stops.map(s => ({ ...s, old: same(base, s, c) }));
+  if (o.flat) { const cut = v => o.flat.reduce((v, [a, b]) => v.flatMap(([x, y, ...z]) => [[x, Math.min(y, a), ...z], [Math.max(x, b), y, ...z]].filter(q => q[1] > q[0])), v); c = { ...c, k: cut(c.k), x: (c.x || []).filter(q => !o.flat.some(([a, b]) => q[0] > a && q[0] < b)) } }
+  let S = stops.map(s => ({ ...s, old: same(base, s, c) })), off = 0;
   if (base) {
     /* 線路の端にある同じ駅からは、そのまま続ける */
     S.forEach((s, i) => {
@@ -325,7 +340,7 @@ export function plan(c, stops, opt = {}, base = null) {
     if (moved.length) warn.push(`もうある駅（${moved.slice(0, 3).join('、')}${moved.length > 3 ? `など${moved.length}駅` : ''}）は、別の駅にして横に並べます`);
     /* 残った区間だけの線にする */
     const a = S[0].s, b = S[S.length - 1].s, cut = v => v.map(([x, y, ...z]) => [Math.max(x, a) - a, Math.min(y, b) - a, ...z]).filter(v => v[1] > v[0]), p = between(c, a, b);
-    c = { p, s: measure(p), k: cut(c.k), v: cut(c.v), n: cut(c.n), x: (c.x || []).map(([m, ...z]) => [m - a, ...z]), w: (c.w || []).map(([m, z]) => [m - a, z]), known: c.known, top: c.top, plan: c.plan }; for (const s of S) s.s -= a;
+    c = { p, s: measure(p), k: cut(c.k), v: cut(c.v), n: cut(c.n), x: (c.x || []).map(([m, ...z]) => [m - a, ...z]), w: (c.w || []).map(([m, z]) => [m - a, z]), known: c.known, top: c.top, plan: c.plan }; off = a; for (const s of S) s.s -= a;
   }
   if (base && o.beside !== false) { const b = beside(c, base, S); if (b) { c = b.c; for (const s of S) s.s = b.f(s.s); warn.push(`今ある線路と並ぶ区間（${(b.len / 1000).toFixed(1)}km）は、線路を横にずらしました`) } }
   const L = c.s[c.s.length - 1];
@@ -336,7 +351,7 @@ export function plan(c, stops, opt = {}, base = null) {
   /* ホームの長さ。1両20m。o.platform が 0 なら駅ごとの両数、-1 なら路線でいちばん長い両数にそろえる */
   const cars = s => +o.platform > 0 ? +o.platform : Math.max(60, Math.min(400, 20 * ((+o.platform < 0 ? o.cars : s.c || o.cars) || 5)));
   for (const s of S) {
-    const p = out[out.length - 1]; s.len = s.old?.far ? 0 : o.short?.has(s.name) ? Math.min(100, cars(s)) : cars(s);
+    const p = out[out.length - 1]; s.len = s.old?.far ? 0 : o.short?.has(s.name) ? Math.min(o.tiny ? 60 : 100, cars(s)) : cars(s);
     if (p) {
       const gap = s.s - p.s, need = () => (p.end ? p.len : p.len / 2) + s.len / 2 + 2 * CLR + 40, was = [p.len, s.len]; while (need() > gap && Math.max(p.len, s.len) > 60) p.len > s.len ? p.len -= 20 : s.len -= 20;
       if (need() > gap) { p.len = was[0]; if (s === S[S.length - 1] && out.length > 1) { warn.push(`「${p.name}」は次の駅と近すぎるため、外しました`); out.pop(); s.len = was[1] } else { warn.push(`「${s.name}」は前の駅と近すぎるため、外しました`); continue } }
@@ -358,7 +373,7 @@ export function plan(c, stops, opt = {}, base = null) {
     /* 駅の点も角になるので、前後の駅をふくめて曲線を決める */
     const all = [S[i - 1].p, ...q, S[i].p], sh = new Set([...lock].map(x => x.split(',').map(v => +v + 1).join(',')));
     const C = corners(all, [1, all.length - 2, ...held.map(h => h + 1)], { ...o, lock: sh }), sa = S[i - 1].s, sb = S[i].s;
-    const pis = C.slice(1, -1).map(x => { const s = base + (qs[x.i - 1] ?? 0); return { p: x.p, r: x.r, level: lv(H, rs, s) } });
+    const pis = C.slice(1, -1).map(x => { const s = base + (qs[x.i - 1] ?? 0); return { p: x.p, r: x.r, s, level: lv(H, rs, s) } });
     /* ホームのすぐ先は、線路の区切りを置けるように、曲線を短くする */
     for (const [j, st] of [[0, S[i - 1]], [pis.length - 1, S[i]]]) { const q = pis[j]; if (!q?.r) continue; const a = (pis[j - 1] || S[i - 1]).p, b = (pis[j + 1] || S[i]).p, h = Math.atan2(b[1] - q.p[1], b[0] - q.p[0]) - Math.atan2(q.p[1] - a[1], q.p[0] - a[0]), t = Math.tan(Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) / 2), room = D(q.p, st.p) / scale(st.p[1]) * .998 - (st.old?.far ? 0 : st.end ? st.len : st.len / 2), max = Math.max(room - 5, 1), n = nodes[st === S[i] ? i : i - 1]; if (q.r * t > max) { if (max / t < (o.hsr ? 200 : 60) && !st.old) { n.joint = 1; continue } q.r = max / t } (n.gap ||= [])[st === S[i] ? 0 : 1] = Math.max(1.5, Math.min(GAP, room - 2 - q.r * t)) }
     const f = curve(all, C.map(x => x.i), radii(all, C.map(x => x.i), o.hsr ? CAPH : CAP, scale(all[0][1])));
@@ -374,11 +389,19 @@ export function plan(c, stops, opt = {}, base = null) {
   }
   /* 単線の駅：ホームを2つにすると、ゲームがすれ違い用の線路を足す */
   const known = S.some(s => s.x); nodes.forEach((n, i) => { const near = edges.filter(e => e.a === i || e.b === i); n.two = near.some(e => e.tracks > 1) || o.pass === 'all' || o.pass === 'auto' && (!known || S[i].x || !i || i === S.length - 1) ? 2 : 1 });
-  const tight = edges.flatMap(e => e.pis.filter(p => p.r && p.r < 26)).length;
-  /* 急な曲線が残ったら、そのとなりの駅のホームを5両までにして、もう一度だけ作る */
-  if (tight && !opt.short) { const n = new Set(edges.filter(e => e.pis.some(p => p.r && p.r < 26)).flatMap(e => [S[e.a].name, S[e.b].name])); if (S.some(s => n.has(s.name) && s.len > 100)) { const P = plan(given, stops, { ...opt, short: n }, base); if (!P.tight) return P } }
+  /* 急な曲線が残ったら、その近くの高架やトンネルをやめて坂をなくすか、となりの駅のホームを5両までにして、作り直す */
+  const bad = edges.flatMap(e => { const q = [nodes[e.a], ...e.pis, nodes[e.b]], k = scale(q[0].p[1]), least = (e.hsr ? 50 : 26) + 2 * (Math.max(e.tracks, 2) - 2), T = q.map((v, i) => { if (!i || i === q.length - 1) return 0; const u = q[i - 1].p, w = q[i + 1].p, h = Math.atan2(w[1] - v.p[1], w[0] - v.p[0]) - Math.atan2(v.p[1] - u[1], v.p[0] - u[0]); return Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) }); return e.pis.filter((v, j) => { const i = j + 1, l = D(q[i - 1].p, v.p) / k; return T[i] > .007 && v.r < least || T[i] > 2.6 || l < .5 }).map(v => ({ s: v.s, e })) }), tight = bad.length;
+  if (tight && !opt.redo) {
+    let best = null; const zone = [], ns = new Set(); for (let g = 0; g < 5; g++) {
+      for (const x of (best || { bad }).bad) { zone.push([x.s + (best || { off }).off - 450, x.s + (best || { off }).off + 450]); if (g) for (const i of [x.e.a, x.e.b]) ns.add((best || { nodes }).nodes[i].name) }
+      try { const P = plan(given, stops, { ...opt, redo: 1, flat: zone, short: ns }, base); if (!best || P.tight < best.tight) best = P } catch { break } if (!best.tight) break;
+    }
+    /* それでもだめなら、無理のあるつなぎ方をやめて別の駅にし、近すぎる駅は外す */
+    for (let g = 0; g < 3 && best?.tight; g++) { const link = { ...opt.link }, skip = new Set(opt.skip); for (const { e } of best.bad) { for (const i of [e.a, e.b]) if (best.nodes[i].old && !opt.link?.[best.nodes[i].name]) link[best.nodes[i].name] = 'no'; ns.add(best.nodes[e.a].name).add(best.nodes[e.b].name); if (g && e.to - e.from < 130 + (best.nodes[e.a].len + best.nodes[e.b].len) / (e.a && e.b < best.nodes.length - 1 ? 2 : 1) && best.nodes.length > 3) skip.add(best.nodes[e.b === best.nodes.length - 1 ? e.a : e.b].name) } try { const P = plan(given, stops.filter(s => !skip.has(s.name)), { ...opt, redo: 1, flat: zone, short: ns, tiny: 1, rmin: 45, link, skip }, base); if (P.tight < best.tight) { if (skip.size) P.warn.push(`「${[...skip].join('」「')}」は、となりの駅と近すぎるため外しました`); best = P } else if (g) break } catch { if (g) break } }
+    if (best && best.tight < tight) return best;
+  }
   if (tight) warn.push(`急すぎる曲線が${tight}か所あり、その区間はゲームで置けないことがあります`);
-  return { nodes, edges, xo, tight, quad: o.quad, piece: +o.piece, warn, ends, levels: H, length: S[S.length - 1].s - S[0].s, from: S[0].s };
+  return { nodes, edges, xo, bad, off, tight, quad: o.quad, piece: +o.piece, warn, ends, levels: H, length: S[S.length - 1].s - S[0].s, from: S[0].s };
 }
 const lv = (H, rs, s) => { let v = null; for (const r of rs) { if (s <= r[0] + 5) { if (v == null) v = r[2] } else if (s >= r[1] - 5) v = r[3] } return v ?? H.at(s) };
 
@@ -514,13 +537,15 @@ function spreads(B) {
   const r = new Rd(t, i + 4), v = new DataView(t.buffer, t.byteOffset), f = () => { r.i += 8; return v.getFloat64(r.i - 8, true) }; for (let n = r.u(); n--;) { r.u(); for (let k = r.u(); k--;) { const e = r.u(), s = r.u(), [a, b, d, l0, l1] = [f(), f(), f(), f(), f(), f(), f()]; m.set(e, [...(m.get(e) || []), [s, a, b, d, l0, l1]]) } } return m;
 }
 /* 曲線を入れた線路の長さ */
-function track(q) { let L = 0; for (let i = 1; i < q.length; i++) L += D(q[i - 1].p, q[i].p) / scale((q[i - 1].p[1] + q[i].p[1]) / 2); for (let i = 1; i < q.length - 1; i++) if (q[i].r) { const a = q[i - 1].p, b = q[i].p, c = q[i + 1].p, h = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]), t = Math.abs(Math.atan2(Math.sin(h), Math.cos(h))); L -= q[i].r * (2 * Math.tan(t / 2) - t) } return L }
+function track(q) { let L = 0; for (let i = 1; i < q.length; i++) L += D(q[i - 1].p, q[i].p) / scale((q[i - 1].p[1] + q[i].p[1]) / 2); for (let i = 1; i < q.length - 1; i++) if (q[i].r) { const a = q[i - 1].p, b = q[i].p, c = q[i + 1].p, h = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]), t = Math.min(2.6, Math.abs(Math.atan2(Math.sin(h), Math.cos(h)))); L -= q[i].r * (2 * Math.tan(t / 2) - t) } return Math.max(1, L) }
 /* 残りの部分（目印つきの一覧の並び）に、行を足す。add は [目印, 行の並び]。その目印がなければ、決まった順番の所に作る。
    目印の並びが分からないときは null */
 function append(tail, tag, add) {
-  if (!add.length) return tail; const at = [], T = TAGS.indexOf(tag), w = new W();
+  if (!add.length) return tail; let at = []; const T = TAGS.indexOf(tag), w = new W();
   for (let i = 0; i + 4 <= tail.length; i++) { const c = tail[i]; if (c !== 76 && c !== 66) continue; const k = TAGS.indexOf(String.fromCharCode(c, tail[i + 1], tail[i + 2], tail[i + 3])); if (k >= 0) at.push([k, i]) }
-  if (!at.length || at.some((a, i) => i && a[0] <= at[i - 1][0])) return null;
+  /* 数値の中に、たまたま目印と同じ並びが出ることがある。目印は決まった順なので、いちばん長くつながる並びだけを使う */
+  { const n = at.map(() => 1), p = at.map(() => -1); let e = 0; at.forEach((a, i) => { for (let j = 0; j < i; j++) if (at[j][0] < a[0] && n[j] + 1 > n[i]) { n[i] = n[j] + 1; p[i] = j } if (n[i] >= n[e]) e = i }); const q = []; for (let i = at.length ? e : -1; i >= 0; i = p[i]) q.unshift(at[i]); at = q }
+  if (!at.length) return null;
   const has = at.find(a => a[0] === T), nx = at.find(a => a[0] > T), z = nx ? nx[1] : tail.length, i = has ? has[1] : z; let n = 0, a = z; if (has) { const r = new Rd(tail, i + 4); n = r.u(); a = r.i }
   w.t(tag); w.u(n + add.length); for (let k = a; k < z; k++) w.b.push(tail[k]); for (const x of add) for (const v of x) typeof v === 'number' ? w.u(v) : v.f != null ? w.f(v.f) : w.i(v.i);
   const o = new Uint8Array(i + w.b.length + tail.length - z); o.set(tail.subarray(0, i)); o.set(w.b, i); o.set(tail.subarray(z), i + w.b.length); return o;
