@@ -1,5 +1,5 @@
 /* 画面。データは鉄道路線図マップが公開しているものを、そのつど読む（ここには写しを置かない） */
-import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?14';
+import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip } from './blueprint.js?15';
 const BASE = location.hostname === 'localhost' ? '/railway-map/data/' : 'https://moyukkuma.github.io/railway-map/data/';
 const MAP = (location.hostname === 'localhost' ? '' : 'https://moyukkuma.github.io') + '/railway-map/';
 /* 新しいゲームを左側通行で始める地域（列車が左を走る国） */
@@ -52,7 +52,7 @@ function make() {
   if (!full && (a === b || a.name === b.name)) return no('ちがう駅を選んでください。');
   try {
     const W = full ? cur.whole ||= whole(cur.net, cur.st, cur.l.status !== 'active') : null, c = !full && route(cur.net, a.ll, b.ll); if (!full && !c) return no('この2つの駅は、線がつながっていません。別の駅を選んでください。');
-    const v = i => +$(i).value, it = { runs: full ? W.runs : [{ c, stops: along(c, cur.st) }], full, opt: { up: v('up'), down: v('down'), minB: v('minB'), minT: v('minT'), platform: v('platform'), cars: cur.cars, blank: v('blank'), tracks: v('tracks'), quad: $('quad').value, pass: $('pass').value, link: { ...link }, share, line: cur.st, speed: $('speed').checked, hsr: cur.l.hsr }, name: cur.l.name, region: cur.l.region }, R = build(it, now?.net), S = R.share, V = R.parts, all = k => V.flatMap(p => p[k]);
+    const v = i => +$(i).value, it = { runs: full ? W.runs : [{ c, stops: along(c, cur.st) }], full, opt: { up: v('up'), down: v('down'), minB: v('minB'), minT: v('minT'), platform: v('platform'), piece: v('piece'), cars: cur.cars, blank: v('blank'), tracks: v('tracks'), quad: $('quad').value, pass: $('pass').value, link: { ...link }, share, line: cur.st, speed: $('speed').checked, hsr: cur.l.hsr }, name: cur.l.name, region: cur.l.region }, R = build(it, now?.net), S = R.share, V = R.parts, all = k => V.flatMap(p => p[k]);
     const pick = S ? `<label>${esc(S.from)}〜${esc(S.to)}の、もう線路がある区間<select data-share><option value="beside">横に別の線路を並べる</option><option value="use"${S.mode === 'use' ? ' selected' : ''}>今ある線路を使う</option></select></label>` : '';
     if (R.error) { $('out').innerHTML = pick + `<p class="warn">${esc(R.error)}</p>`; return }
     made = it; draw(V); const hit = { track: V.reduce((n, p) => n + clash(p, now?.info).track, 0) };
@@ -104,7 +104,7 @@ $('map').src = MAP + '?pick';
 let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(find, 150) };
 $('q').onkeydown = e => { if (e.key === 'Enter') $('hits').querySelector('button')?.click() };
 $('hits').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id) };
-for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'pass', 'blank', 'tracks', 'quad', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
+for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'piece', 'pass', 'blank', 'tracks', 'quad', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
 $('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); hint() };
 /* 保存する名前。自分で変えるまでは、路線の名前から付ける */
 let fname = ''; const clean = t => t.replace(/\.save$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim(), auto = () => clean((base ? base.file.replace(/\.[^.]*$/, '') + '_追加' : [...new Set(items.map(i => i.name))].slice(0, 2).join('_')).replace(/[^\p{L}\p{N} ._-]/gu, '_'));
