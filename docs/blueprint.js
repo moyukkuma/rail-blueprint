@@ -58,7 +58,7 @@ export function route(net, A, B) {
     for (const [x, y, t, z] of c.q.k || []) { const r = f(x, y); if (r) k.push([...r, t, z]) }
     for (const [x, y, z] of c.q.v || []) { const r = f(x, y); if (r) v.push([...r, z]) }
     for (const [x, y, z] of c.q.n || []) { const r = f(x, y); if (r) n.push([...r, z]) }
-    for (const [m, rel, t] of c.q.x || []) if (m >= lo && m <= hi) x.push([a < b ? base + m - a : base + a - m, rel, t]);
+    for (const [m, ...z] of c.q.x || []) if (m >= lo && m <= hi) x.push([a < b ? base + m - a : base + a - m, ...z]);
     for (const [m, kind] of c.q.w || []) if (m >= lo && m <= hi) xw.push([a < b ? base + m - a : base + a - m, kind]);
     if (c.q.u) top = Math.max(top, c.q.u); if (c.q.q) plan = Math.max(plan, c.q.q);
     known += (hi - lo) * (c.q.m || 0); base += hi - lo;
@@ -171,6 +171,8 @@ function smooth(e) {
   if (e.sm) return e.sm; const p = e.p, k = scale(p[0][1]), I = p.map((_, i) => i), th = p.map((b, j) => { if (!j || j === p.length - 1) return 0; const a = p[j - 1], c = p[j + 1], t = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); return Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) });
   const tl = p.map((b, j) => !th[j] || !(b[3] > 0) ? 0 : Math.min(b[3] * Math.tan(th[j] / 2), D(p[j - 1], b) / k * .5, D(b, p[j + 1]) / k * .5)); return e.sm = curve(p, I, { tl, th });
 }
+/* 今ある線路 e の、点 q にいちばん近い所の高さ */
+function height(e, q) { let b = null; for (let i = 1; i < e.p.length; i++) { const u = e.p[i - 1], v = e.p[i], f = foot(q, u, v), d = D(q, f); if (!b || d < b[0]) b = [d, u[2] + (v[2] - u[2]) * (D(u, f) / (D(u, v) || 1))] } return b[1] }
 function beside(c, base, S) {
   const L = c.s[c.s.length - 1], N = Math.max(2, Math.ceil(L / SAMPLE)), ds = L / N, skip = new Set(); for (const s of S) if (s.old) for (const i of base.at.get(s.old.node) || []) skip.add(i);
   const G = 400, grid = new Map(), key = (x, y) => x + ',' + y, P = []; for (let i = 0; i <= N; i++) P.push(at(c, i * ds));
@@ -178,14 +180,14 @@ function beside(c, base, S) {
   base.edges.forEach((e, i) => { if (skip.has(i)) return; const p = smooth(e); for (let j = 1; j < p.length; j++) { const a = p[j - 1], b = p[j], n = Math.max(1, Math.ceil(D(a, b) / (G / 2))), seen = new Set(); for (let m = 0; m <= n; m++) { const q = lerp(a, b, m / n), k = key(Math.floor(q[0] / G), Math.floor(q[1] / G)); if (seen.has(k) || !want.has(k)) continue; seen.add(k); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([a, b, e]) } } });
   if (!grid.size) return null;
   /* 地下を走る線路と地上の線は、並んでいても重ならない */
-  const under = s => c.k.some(k => k[2] === 't' && k[1] - k[0] >= 100 && k[0] <= s && s <= k[1]), nrm = [], O = []; let hit = 0;
+  const under = s => c.k.some(k => k[2] === 't' && k[1] - k[0] >= 100 && k[0] <= s && s <= k[1]), deep = s => c.k.some(k => k[2] === 't' && k[3] <= -3 && k[0] <= s && s <= k[1]), nrm = [], O = []; let hit = 0;
   for (let i = 0; i <= N; i++) {
-    const a = P[Math.max(0, i - 1)], b = P[Math.min(N, i + 1)], l = D(a, b) || 1, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], n = [-u[1], u[0]], k = scale(P[i][1]), low = under(i * ds), set = []; nrm.push([n[0] * k, n[1] * k]);
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(N, i + 1)], l = D(a, b) || 1, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], n = [-u[1], u[0]], k = scale(P[i][1]), low = under(i * ds), far = deep(i * ds), set = []; nrm.push([n[0] * k, n[1] * k]);
     for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (const [q, w, e] of grid.get(key(Math.floor(P[i][0] / G) + x, Math.floor(P[i][1] / G) + y)) || []) {
       const dx = w[0] - q[0], dy = w[1] - q[1], m = Math.hypot(dx, dy) || 1, par = Math.abs(dx * u[0] + dy * u[1]) / m; if (par < .94) continue;
       const den = dx * u[0] + dy * u[1], t = ((P[i][0] - q[0]) * u[0] + (P[i][1] - q[1]) * u[1]) / den; if (t < -.02 || t > 1.02) continue;
       const o = ((q[0] + dx * t - P[i][0]) * n[0] + (q[1] + dy * t - P[i][1]) * n[1]) / k; if (Math.abs(o) > FAR + SIDE) continue;
-      const lv = e.p[0][2] + (e.p[e.p.length - 1][2] - e.p[0][2]) * .5; if (low !== (lv < 0 && e.p.every(z => z[2] < 0))) continue; if (!set.some(z => Math.abs(z - o) < 1)) set.push(o); if (Math.abs(o) < SIDE - 5) hit++;
+      const lv = height(e, P[i]); if (far ? lv > -1.5 : low ? lv >= 0 || lv < -1.5 : lv <= -1) continue; if (!set.some(z => Math.abs(z - o) < 1)) set.push(o); if (Math.abs(o) < SIDE - 5) hit++;
     }
     O.push(set);
   }
@@ -220,22 +222,27 @@ function crosses(c, base) {
   for (let i = 1; i < c.p.length; i++) {
     const a = c.p[i - 1], b = c.p[i], L = D(a, b), hit = new Set(), n = Math.max(1, Math.ceil(L / (G / 2))); if (!L) continue;
     for (let j = 0; j <= n; j++) { const q = lerp(a, b, j / n); for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (const S of grid.get((Math.floor(q[0] / G) + x) + ',' + (Math.floor(q[1] / G) + y)) || []) hit.add(S) }
-    for (const [p, q] of hit) { const u = side(p, q, a), v = side(p, q, b), w = side(a, b, p), z = side(a, b, q); if (u * v >= 0 || w * z >= 0) continue; const t = u / (u - v), f = w / (w - z), sin = Math.abs((b[0] - a[0]) * (q[1] - p[1]) - (b[1] - a[1]) * (q[0] - p[0])) / L / (D(p, q) || 1); out.push([c.s[i - 1] + L * t / k, (p[2] || 0) + ((q[2] || 0) - (p[2] || 0)) * f, Math.min(200, 40 / Math.max(.1, sin))]) }
+    for (const [p, q] of hit) { const u = side(p, q, a), v = side(p, q, b), w = side(a, b, p), z = side(a, b, q); if (u * v >= 0 || w * z >= 0) continue; const t = u / (u - v), f = w / (w - z), sin = Math.abs((b[0] - a[0]) * (q[1] - p[1]) - (b[1] - a[1]) * (q[0] - p[0])) / L / (D(p, q) || 1); out.push([c.s[i - 1] + L * t / k, (p[2] || 0) + ((q[2] || 0) - (p[2] || 0)) * f, Math.min(200, 40 / Math.max(.1, sin)), (Math.atan2(q[0] - p[0], q[1] - p[1]) / rad + 360) % 180]) }
   }
   return out;
 }
 export function levels(c, flats, o, ends = [], X = []) {
   const N = Math.ceil(c.s[c.s.length - 1] / STEP), want = new Int8Array(N + 1), soft = new Float64Array(N + 1), fix = new Uint8Array(N + 1);
   for (const [t, l, min] of [['b', o.up, o.minB], ['t', -o.down, o.minT]]) if (l) for (const [a, b] of t === 'b' ? raised(c.k) : groups(c.k.filter(k => k[2] === t), 25)) if (b - a >= min) for (let i = Math.floor(a / STEP); i <= Math.min(N, Math.ceil(b / STEP)); i++) want[i] = l;
+  /* 大深度地下（重なりの順が -3 以下）は、ふつうの地下より1段深くする */
+  const far = o.down ? c.k.filter(k => k[2] === 't' && k[3] <= -3) : []; for (const [a, b] of far) for (let i = Math.floor(a / STEP); i <= Math.min(N, Math.ceil(b / STEP)); i++) want[i] = -o.down - 1;
   for (const [a, b] of flats) for (let i = Math.max(0, Math.floor(a / STEP)); i <= Math.min(N, Math.ceil(b / STEP)); i++) fix[i] = 1;
   /* 地図の登録で、交わる相手より上（下）と分かっている所。同じ高架（地下）どうしなら、もう1段上（下）を通す */
   const G = (c.x || []).filter(q => q[2] > 0 && o.up > 0 || q[2] < 0 && o.down > 0).map(q => [q[0], q[2] > 0 ? o.up + 1 : -o.down - 1]);
-  const lo = Math.min(-o.down, ...ends.filter(e => e != null)) - (X.length || G.length ? 2 : 0), hi = Math.max(o.up, ...ends.filter(e => e != null)) + (X.length || G.length ? 2 : 0), W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : o.hsr ? .3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
+  const lo = Math.min(-o.down, ...ends.filter(e => e != null)) - (X.length || G.length ? 2 : far.length ? 1 : 0), hi = Math.max(o.up, ...ends.filter(e => e != null)) + (X.length || G.length ? 2 : 0), W = hi - lo + 1, cost = (i, l) => { const w = want[i]; if (w === l) return 0; if (!w) return Math.abs(l) * (l < 0 ? 1.3 : o.hsr ? .3 : 1); if (!l) return w > 0 ? 9 : 4; return Math.sign(w) === Math.sign(l) ? 1 : 60 };
   const sag = i => { const a = at(c, i * STEP), b = at(c, (i + RN) * STEP), m = at(c, (i + RN / 2) * STEP), L = D(a, b) || 1; return Math.abs((b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0])) / L / scale(m[1]) };
   const cum = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2); for (let i = 0; i <= N; i++) s[i + 1] = s[i] + cost(i, l + lo); return s }), fc = new Uint32Array(N + 2); for (let i = 0; i <= N; i++) fc[i + 1] = fc[i] + fix[i];
   /* 今ある線路と交わる所では、1段以上はなれた高さにする */
   const no = Array.from({ length: W }, (_, l) => { const s = new Float64Array(N + 2), v = new Uint8Array(N + 1); const put = (x, w, z) => { for (let i = Math.max(0, Math.floor((x - w) / STEP)); i <= Math.min(N, Math.ceil((x + w) / STEP)); i++) v[i] = Math.max(v[i], z) };
-    for (const [x, h, w] of X) { let e = null; for (const q of c.x || []) if (Math.abs(q[0] - x) < 80 && (!e || Math.abs(q[0] - x) < Math.abs(e[0] - x))) e = q; const d = l + lo - h, own = (c.k || []).find(q => q[0] <= x + 5 && q[1] >= x - 5)?.[2]; if (h < 0 && own !== 't') e = [x, 1]; else if (h > 0 && own !== 'b' && !e) e = [x, -1]; if (Math.abs(d) < .99) put(x, w, 200); else if (e && e[1] * d < 0) put(x, w, 60) }
+    for (const [x, h, w, br] of X) {
+      /* 登録の交わりのうち、どれがこの線路との交わりか。近さと、相手の線の向きで見分ける */
+      let e = null, far = 90; for (const q of c.x || []) { const t = q[3] == null || br == null ? 0 : Math.abs((q[3] - br + 270) % 180 - 90), v = Math.abs(q[0] - x) + t * 2; if (Math.abs(q[0] - x) < 150 && t < 35 && v < far) { far = v; e = q } }
+      const d = l + lo - h, own = (c.k || []).find(q => q[0] <= x + 5 && q[1] >= x - 5)?.[2]; if (h < 0 && own !== 't') e = [x, 1]; else if (h > 0 && own !== 'b' && !e) e = [x, -1]; if (Math.abs(d) < .99) put(x, w, 200); else if (e && e[1] * d < 0) put(x, w, 150) }
     for (const [x, t] of G) if (t > 0 ? l + lo < t : l + lo > t) put(x, 50, 4); for (let i = 0; i <= N; i++) s[i + 1] = s[i] + v[i] * 2; return s });
   const best = Array.from({ length: N + 1 }, () => new Float64Array(W).fill(Infinity)), prev = Array.from({ length: N + 1 }, () => new Int8Array(W)); best[0].fill(0);
   for (let l = 0; l < W; l++) best[0][l] = ends[0] != null && ends[0] !== l + lo ? Infinity : cost(0, l + lo);
