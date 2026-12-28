@@ -1,5 +1,5 @@
 /* 画面。データは鉄道路線図マップが公開しているものを、そのつど読む（ここには写しを置かない） */
-import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip, faces } from './blueprint.js?19';
+import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip, faces, merge } from './blueprint.js?20';
 const BASE = location.hostname === 'localhost' ? '/railway-map/data/' : 'https://moyukkuma.github.io/railway-map/data/';
 const MAP = (location.hostname === 'localhost' ? '' : 'https://moyukkuma.github.io') + '/railway-map/';
 /* 新しいゲームを左側通行で始める地域（列車が左を走る国） */
@@ -30,7 +30,7 @@ async function pick(id, from, to, map) {
   try {
     const [d, g] = await Promise.all([get(`detail/${l.key}.${l.shard}.json?v=${l.v}`), get(`geo/${l.key}.${l.shard}.json?v=${l.geo}`)]); if (me !== seq) return;
     if (g.v !== 1) { $('out').innerHTML = '<p class="warn">地図のデータの形が変わったため、このツールの更新が必要です。</p>'; return }
-    const br = (d[id].branches || []).map(b => ({ t: b.title, s: b.stations.filter(s => s.ll) })).filter(b => b.s.length), st = faces(br.flatMap(b => b.s), g.y?.[id]);
+    const br = (d[id].branches || []).map(b => ({ t: b.title, s: b.stations.filter(s => s.ll) })).filter(b => b.s.length), st = faces(br.flatMap(b => b.s), g.y?.[id], l.name);
     if (st.length < 2 || !g.lines[id]) { $('out').innerHTML = '<p class="warn">この路線には駅の登録が足りないため、使えません。</p>'; return }
     let n = 0; const op = br.map(b => `<optgroup label="${esc(b.t)}">${b.s.map(s => `<option value="${n++}">${esc(s.name)}</option>`).join('')}</optgroup>`).join(''); $('from').innerHTML = $('to').innerHTML = op;
     $('from').value = Math.max(0, st.findIndex(s => s.name === from)); const e = st.findIndex(s => s.name === to); $('to').value = e >= 0 ? e : Math.min(br[0].s.length - 1, 5);
@@ -45,6 +45,7 @@ function build(it, net) {
     for (const P of R.parts) { parts.push(P); warn.push(...P.warn); for (const q of P.ends) { const l = q.list.filter(y => y.node < own); if (l.length && !q.list.some(y => y.key === q.on && y.node >= own) && !ends.some(y => y.name === q.name)) ends.push({ ...q, list: l }) } }
     net = encode(R.parts, net, { leftHand: LEFT.has(it.region) });
   } catch (e) { if (!/[ぁ-ん]/.test(e.message)) console.error(e); const m = /[ぁ-ん]/.test(e.message) ? e.message : 'この区間は変換できませんでした。別の区間を選んでください。'; if (it.runs.length < 2) error = m; else warn.push(`${x.stops[0].name}〜${x.stops[x.stops.length - 1].name}は作れませんでした（${m.replace(/。$/, '')}）`) }
+  if (parts.length) net = merge(net, own) || net;
   if (!parts.length) error ||= '作れる区間がありませんでした。'; return { net, parts, warn: [...new Set(warn)], ends, share, error };
 }
 function make() {
