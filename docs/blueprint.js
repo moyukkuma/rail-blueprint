@@ -86,6 +86,10 @@ function despike(c) {
 }
 /* 駅に、ホームの並び（geo の y）を付ける */
 export const faces = (st, y, line) => st.map(s => { const ll = pin(line, s.name); return ll || y?.[s.name] ? { ...s, ...(ll ? { ll } : {}), ...(y?.[s.name] ? { y: y[s.name] } : {}) } : s });
+/* 廃止された線をのぞいた線のつながり */
+export const alive = net => ({ P: net.P.filter(c => c.q.s !== 'abolished'), cuts: net.cuts.filter((_, i) => net.P[i].q.s !== 'abolished') });
+/* 廃止された駅のうち、いまも列車が走る線の上にあるもの（廃線の駅と分ける）に old を付ける */
+export const mark = (net, st) => { const P = alive(net).P; return st.map(s => s.status === 'abolished' && P.some(c => near(c, merc(s.ll))[0] <= 100) ? { ...s, old: 1 } : s) };
 /* 駅を、線の上の順番にならべる */
 export function along(c, stations) {
   const m = new Map(), L = c.s[c.s.length - 1];
@@ -95,10 +99,10 @@ export function along(c, stations) {
 
 /* ---- 全線：1つの路線の全部の駅を通る区間の並びを作る ----
    となりどうしの駅の組を線のつながりから求め、分かれる駅ではまっすぐな向きどうしを1本にして、長い順に並べる */
-export function whole(net, stations, dead = false) {
-  const P = net.P.filter(c => dead || c.q.s !== 'abolished'), sub = { ...net, P, cuts: net.cuts.filter((_, i) => dead || net.P[i].q.s !== 'abolished') }, cuts = sub.cuts.map(c => new Set(c)), S = [], lost = [];
+export function whole(net, stations, dead = false, old = dead) {   // dead：廃止された区間も入れる。old：廃止された駅（今も線がある所）も置く
+  const sub = dead ? net : alive(net), P = sub.P, cuts = sub.cuts.map(c => new Set(c)), S = [], lost = [];
   for (const st of stations) {
-    if (!dead && st.status === 'abolished') continue; let q = merc(st.ll); if (S.some(x => x.name === st.name && D(x.q, q) / scale(q[1]) < 400)) continue;
+    if (st.status === 'abolished' && !(st.old ? old : dead)) continue; let q = merc(st.ll); if (S.some(x => x.name === st.name && D(x.q, q) / scale(q[1]) < 400)) continue;
     const h = P.map((c, i) => [...near(c, q), i]).filter(x => x[0] <= 900).sort((a, b) => a[0] - b[0]); if (!h.length) { lost.push(st.name); continue }
     const on = h.filter(x => x[0] <= h[0][0] + 60), far = h[0][0] > OFF * .8; if (far) q = at(P[h[0][2]], h[0][1]); for (const x of on) cuts[x[2]].add(x[1]); S.push({ ...st, ll: far ? lonlat(q) : st.ll, q, on });
   }

@@ -1,5 +1,5 @@
 /* 画面。データは鉄道路線図マップが公開しているものを、そのつど読む（ここには写しを置かない） */
-import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip, faces, merge } from './blueprint.js?22';
+import { lonlat, network, route, along, whole, plans, encode, readNet, clash, open, save, gzip, faces, merge, alive, mark } from './blueprint.js?23';
 const BASE = location.hostname === 'localhost' ? '/railway-map/data/' : 'https://moyukkuma.github.io/railway-map/data/';
 const MAP = (location.hostname === 'localhost' ? '' : 'https://moyukkuma.github.io') + '/railway-map/';
 /* 新しいゲームを左側通行で始める地域（列車が左を走る国） */
@@ -30,11 +30,14 @@ async function pick(id, from, to, map) {
   try {
     const [d, g] = await Promise.all([get(`detail/${l.key}.${l.shard}.json?v=${l.v}`), get(`geo/${l.key}.${l.shard}.json?v=${l.geo}`)]); if (me !== seq) return;
     if (g.v !== 1) { $('out').innerHTML = '<p class="warn">地図のデータの形が変わったため、このツールの更新が必要です。</p>'; return }
-    const br = (d[id].branches || []).map(b => ({ t: b.title, s: b.stations.filter(s => s.ll) })).filter(b => b.s.length), st = faces(br.flatMap(b => b.s), g.y?.[id], l.name);
+    const br = (d[id].branches || []).map(b => ({ t: b.title, s: b.stations.filter(s => s.ll).map(s => b.sub ? { ...s, sub: 1 } : s) })).filter(b => b.s.length), st = faces(br.flatMap(b => b.s), g.y?.[id], l.name);
     if (st.length < 2 || !g.lines[id]) { $('out').innerHTML = '<p class="warn">この路線には駅の登録が足りないため、使えません。</p>'; return }
-    let n = 0; const op = br.map(b => `<optgroup label="${esc(b.t)}">${b.s.map(s => `<option value="${n++}">${esc(s.name)}</option>`).join('')}</optgroup>`).join(''); $('from').innerHTML = $('to').innerHTML = op;
+    let n = 0; const op = br.map(b => `<optgroup label="${esc(b.t)}">${b.s.map(s => `<option value="${n++}">${esc(s.name)}${s.status === 'abolished' && l.status !== 'abolished' ? '（廃止）' : ''}</option>`).join('')}</optgroup>`).join(''); $('from').innerHTML = $('to').innerHTML = op;
     $('from').value = Math.max(0, st.findIndex(s => s.name === from)); const e = st.findIndex(s => s.name === to); $('to').value = e >= 0 ? e : Math.min(br[0].s.length - 1, 5);
-    const N = network(g.lines[id]), big = N.P.length > 400 || st.length > 300; cur = { l, st, net: N, big, cars: d[id].cars || 0 }; if (big) full = false; if (from && to || full) step = 2; hint(); make();
+    const N = network(g.lines[id]), big = N.P.length > 400 || st.length > 300, live = alive(N), S = l.status === 'abolished' ? st : mark(N, st); cur = { l, st: S, net: N, live, big, cars: d[id].cars || 0 };
+    /* 選べるものだけ出す。はじめは、支線は含む、廃止された区間は含まない（一部廃止の路線は含む）、廃止された駅は置かない */
+    const mix = l.status !== 'abolished' && live.P.length; cur.has = { sub: S.some(s => s.sub) && S.some(s => !s.sub), dead: mix && live.P.length < N.P.length, old: mix && S.some(s => s.old) };
+    for (const k of ['sub', 'dead', 'old']) $('l' + k).hidden = !cur.has[k]; $('sub').checked = true; $('dead').checked = l.status !== 'active'; $('old').checked = false; if (big) full = false; if (from && to || full) step = 2; hint(); make();
   } catch (e) { console.error(e); if (me === seq) $('out').innerHTML = '<p class="warn">この路線のデータを読み込めませんでした。もう一度選んでください。</p>' }
 }
 /* 区間（全線のときは何本か）を順に足す。net は足す前のデータ */
@@ -49,11 +52,16 @@ function build(it, net) {
   if (!parts.length) error ||= '作れる区間がありませんでした。'; return { net, parts, warn: [...new Set(warn)], ends, share, error };
 }
 function make() {
-  if (!cur) return; $('all').setAttribute('aria-pressed', full); made = null; draw(null); const a = cur.st[$('from').value], b = cur.st[$('to').value], no = t => { $('out').innerHTML = `<p class="warn">${esc(t)}</p>` };
+  if (!cur) return; $('all').setAttribute('aria-pressed', full); made = null; draw(null); const a = cur.st[$('from').value], b = cur.st[$('to').value], all0 = cur.l.status === 'abolished' || !cur.live.P.length, no = t => { $('out').innerHTML = `<p class="warn">${esc(t)}</p>` };
   if (!full && (a === b || a.name === b.name)) return no('ちがう駅を選んでください。');
   try {
-    const W = full ? cur.whole ||= whole(cur.net, cur.st, cur.l.status !== 'active') : null, c = !full && route(cur.net, a.ll, b.ll); if (!full && !c) return no('この2つの駅は、線がつながっていません。別の駅を選んでください。');
-    const v = i => +$(i).value, it = { runs: full ? W.runs : [{ c, stops: along(c, cur.st) }], full, opt: { up: v('up'), down: v('down'), minB: v('minB'), minT: v('minT'), platform: v('platform'), piece: v('piece'), lay: v('lay'), xo: $('xo').value, cars: cur.cars, blank: v('blank'), tracks: v('tracks'), quad: $('quad').value, pass: $('pass').value, link: { ...link }, share, line: cur.st, speed: $('speed').checked, hsr: cur.l.hsr }, name: cur.l.name, region: cur.l.region }, R = build(it, now?.net), S = R.share, V = R.parts, all = k => V.flatMap(p => p[k]);
+    const on = k => all0 || !!cur.has[k] && $(k).checked, wk = `${on('dead')}${on('old')}${$('sub').checked}`;
+    $('lsub').hidden = !(cur.has.sub && full && cur.st.some(s => s.sub && (s.status !== 'abolished' || on('dead'))));
+    if (full && cur.wk !== wk) { const keep = cur.has.sub && !$('sub').checked ? cur.st.filter(s => !s.sub) : cur.st; cur.whole = whole(cur.net, keep, on('dead'), on('old')); cur.wk = wk }
+    /* 廃止された区間の駅を選んだときは、廃止された区間も通す */
+    const W = full ? cur.whole : null; let c = null; if (!full) { if (cur.auto) { $('dead').checked = false; cur.auto = 0 } const far = s => s.status === 'abolished' && !s.old; if (!on('dead') && !far(a) && !far(b)) c = route(cur.live, a.ll, b.ll); if (!c) { c = route(cur.net, a.ll, b.ll); if (c && cur.has.dead && !on('dead')) { $('dead').checked = true; cur.auto = 1 } } }
+    const put = s => s === a || s === b || s.status !== 'abolished' || (s.old ? on('old') : on('dead')); if (!full && !c) return no('この2つの駅は、線がつながっていません。別の駅を選んでください。');
+    const v = i => +$(i).value, it = { runs: full ? W.runs : [{ c, stops: along(c, cur.st.filter(put)) }], full, opt: { up: v('up'), down: v('down'), minB: v('minB'), minT: v('minT'), platform: v('platform'), piece: v('piece'), lay: v('lay'), xo: $('xo').value, cars: cur.cars, blank: v('blank'), tracks: v('tracks'), quad: $('quad').value, pass: $('pass').value, link: { ...link }, share, line: cur.st, speed: $('speed').checked, hsr: cur.l.hsr }, name: cur.l.name, region: cur.l.region }, R = build(it, now?.net), S = R.share, V = R.parts, all = k => V.flatMap(p => p[k]);
     const pick = S ? `<label>${esc(S.from)}〜${esc(S.to)}の、もう線路がある区間<select data-share><option value="beside">横に別の線路を並べる</option><option value="use"${S.mode === 'use' ? ' selected' : ''}>今ある線路を使う</option></select></label>` : '';
     if (R.error) { $('out').innerHTML = pick + `<p class="warn">${esc(R.error)}</p>`; return }
     made = it; draw(V); const hit = { track: V.reduce((n, p) => n + clash(p, now?.info).track, 0) };
@@ -105,7 +113,7 @@ $('map').src = MAP + '?pick';
 let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(find, 150) };
 $('q').onkeydown = e => { if (e.key === 'Enter') $('hits').querySelector('button')?.click() };
 $('hits').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.id) };
-for (const i of ['from', 'to', 'up', 'down', 'minB', 'minT', 'platform', 'piece', 'lay', 'xo', 'pass', 'blank', 'tracks', 'quad', 'speed']) $(i).onchange = () => { if (i === 'from' || i === 'to') full = false; make() };
+for (const i of ['from', 'to', 'sub', 'dead', 'old', 'up', 'down', 'minB', 'minT', 'platform', 'piece', 'lay', 'xo', 'pass', 'blank', 'tracks', 'quad', 'speed']) $(i).onchange = () => { if (i === 'dead' && cur) cur.auto = 0; if (i === 'from' || i === 'to') full = false; make() };
 $('all').onclick = () => { if (!cur) return; full = !full; step = full ? 2 : 0; make(); hint() };
 /* 保存する名前。自分で変えるまでは、路線の名前から付ける */
 let fname = ''; const clean = t => t.replace(/\.save$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim(), auto = () => clean((base ? base.file.replace(/\.[^.]*$/, '') + '_追加' : [...new Set(items.map(i => i.name))].slice(0, 2).join('_')).replace(/[^\p{L}\p{N} ._-]/gu, '_'));
